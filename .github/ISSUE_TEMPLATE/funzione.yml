@@ -1,0 +1,27 @@
+name: "Idea / Nuova funzione"
+description: "Suggest a feature / Proponi una funzione"
+labels: ["idea"]
+body:
+  - type: textarea
+    id: bisogno
+    attributes:
+      label: "What do you need? / Di cosa hai bisogno?"
+      description: "The situation in your group, before the solution / La situazione nel tuo gruppo, prima della soluzione"
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: "How could it work? / Come potrebbe funzionare?"
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Conti / Accounts"
+        - "Magazzino / Spools"
+        - "Archivio stampe / Print archive"
+        - "Prenotazioni / Bookings"
+        - "Soci e accesso / Members and login"
+        - "Installazione / Installation"
+        - "Altro / Other"

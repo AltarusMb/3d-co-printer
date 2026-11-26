@@ -1,0 +1,14 @@
+{
+  "name": "Stampante 3D condivisa",
+  "short_name": "Stampante 3D",
+  "description": "Conti, bobine e prenotazioni di una stampante 3D condivisa",
+  "lang": "it",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F2ECE3",
+  "theme_color": "#1F1A15",
+  "icons": [
+    {"src": "/icone/icona-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icone/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

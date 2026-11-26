@@ -1,0 +1,10 @@
+**/__pycache__
+**/*.db
+**/*.db-journal
+backend/dati
+backend/tests
+motore/test
+Schermate app
+*.pdf
+*.md
+!backend/CHANGELOG.md

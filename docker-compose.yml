@@ -1,0 +1,39 @@
+# 3d-co-printer — example Docker Compose file / file Docker Compose di esempio
+# Guide / guida: docs/install.md · docs/installazione.md
+#
+#   docker compose up -d
+#   docker compose logs | grep -i "primo avvio"     # one-time code for the first start / codice del primo avvio
+
+services:
+  3d-co-printer:
+    # a fixed version (e.g. :1.0.0) is safer than :latest — una versione fissa è più sicura di :latest
+    image: ghcr.io/altarusmb/3d-co-printer:latest
+    container_name: 3d-co-printer
+    restart: unless-stopped
+    # user and group that own the ./dati folder — utente e gruppo proprietari della cartella ./dati
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      - TZ=${TZ:-Europe/Rome}
+      # 1 = login only over HTTPS (recommended); 0 = plain http on your home network
+      # 1 = accesso solo via HTTPS (consigliato); 0 = http semplice nella rete di casa
+      - STAMPANTE_COOKIE_SECURE=${COOKIE_SECURE:-1}
+      # optional: choose the first-start code (otherwise it is printed in the container log)
+      # facoltativo: il codice del primo avvio (altrimenti è scritto nel registro del container)
+      - STAMPANTE_CODICE_AVVIO=${STAMPANTE_CODICE_AVVIO:-}
+    volumes:
+      - ./dati:/dati          # database, daily backups, attachments — database, backup, allegati
+    ports:
+      - "8080:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

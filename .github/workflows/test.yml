@@ -1,0 +1,44 @@
+# A ogni push: test del motore e delle API su Python 3.12 (la versione dell'immagine Docker del NAS)
+# e sulla versione piu' recente, piu' la prova di ritorno alla versione precedente.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # servono le etichette (v0.9.x) per la prova di ritorno
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Dipendenze
+        run: pip install -r backend/requirements.txt
+      - name: Test del motore dei conti
+        working-directory: motore
+        run: python -m unittest
+      - name: Test delle API
+        working-directory: backend
+        run: python -m unittest discover -s tests -t .
+      - name: Nessun nome scollegato nei moduli
+        working-directory: backend
+        run: python tests/controlla_moduli.py
+      - name: Prova di ritorno alla versione precedente
+        working-directory: backend
+        run: python tests/prova_ritorno.py --se-possibile
+      - name: Sintassi degli script dell'interfaccia
+        run: for f in backend/web/js/*.js backend/web/sw.js; do node --check "$f"; done

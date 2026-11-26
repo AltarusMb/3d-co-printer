@@ -1,0 +1,25 @@
+# Dati e segreti: mai nel repo
+dati/
+.env
+.env.*
+*.db
+*.sqlite
+*.sqlite3
+
+# Copia generata per il NAS (si rifà a ogni rilascio)
+Per il NAS/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node / Playwright
+node_modules/
+test-results/
+playwright-report/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store

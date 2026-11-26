@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F1A15">
+<link rel="preload" href="/font/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/font/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<title>Stampante 3D condivisa</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icone/icona-192.png">
+<link rel="apple-touch-icon" href="/icone/icona-192.png">
+<link rel="stylesheet" href="/stile.css?v=__VERSIONE__">
+</head>
+<body>
+<div id="app">
+  <main id="vista" aria-live="polite"></main>
+  <nav id="barra" hidden>
+    <span class="marchio-barra solo-pc">__MARCHIO__</span>
+    <a href="#/home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="#/prenota" data-tab="prenota"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Prenota</a>
+    <a href="#/registra" data-tab="registra" class="piu" aria-label="Registra stampa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="solo-pc">Registra stampa</span></a>
+    <a href="#/archivio" data-tab="archivio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>Archivio</a>
+    <a href="#/conti" data-tab="conti" class="solo-pc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6a7 7 0 1 0 0 12M4 10h9M4 14h9"/></svg>Conti</a>
+    <a href="#/statistiche" data-tab="statistiche" class="solo-pc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Statistiche</a>
+    <a href="#/bobine" data-tab="bobine"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>Magazzino</a>
+    <a href="#/impostazioni" data-tab="impostazioni" class="solo-pc in-fondo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Impostazioni</a>
+  </nav>
+</div>
+<dialog id="dialogo"><form method="dialog" id="dialogo-form"></form></dialog>
+<div id="avviso" role="status" hidden></div>
+<!-- script normali, in quest'ordine: base per primo, avvio per ultimo (vedi web/js/) -->
+<script src="/js/base.js?v=__VERSIONE__"></script>
+<script src="/js/note.js?v=__VERSIONE__"></script>
+<script src="/js/accesso.js?v=__VERSIONE__"></script>
+<script src="/js/soci.js?v=__VERSIONE__"></script>
+<script src="/js/home.js?v=__VERSIONE__"></script>
+<script src="/js/prenotazioni.js?v=__VERSIONE__"></script>
+<script src="/js/registra.js?v=__VERSIONE__"></script>
+<script src="/js/allegati.js?v=__VERSIONE__"></script>
+<script src="/js/archivio.js?v=__VERSIONE__"></script>
+<script src="/js/conti.js?v=__VERSIONE__"></script>
+<script src="/js/statistiche.js?v=__VERSIONE__"></script>
+<script src="/js/magazzino.js?v=__VERSIONE__"></script>
+<script src="/js/impostazioni.js?v=__VERSIONE__"></script>
+<script src="/js/novita.js?v=__VERSIONE__"></script>
+<script src="/js/avvio.js?v=__VERSIONE__"></script>
+</body>
+</html>

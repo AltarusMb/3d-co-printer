@@ -1,0 +1,458 @@
+// Prova "da telefono" (Playwright, Pixel 7, touch) di tutti i flussi che scrivono dati: magazzino (bobine,
+// spool, associazioni, slot in stampante, esaurimento, eliminazione), stampe, spese, pagamenti,
+// prenotazioni, impostazioni (regole e gestore), creazione accesso. Da lanciare a ogni versione prima del NAS.
+// Uso: app avviata su 127.0.0.1:8799 con database vuoto, Anna/Bruno con password "prova-<nome>"
+// e Carla senza accesso (vedi tests/avvia_e2e.py); poi:  NODE_PATH=<cartella con playwright>/node_modules node e2e_telefono.js
+const {chromium, devices}=require('playwright');
+const U=process.env.E2E_URL||'http://127.0.0.1:8799';
+const FOTO=process.env.E2E_FOTO||'.';
+const esiti=[]; const ok=(n,c,x='')=>esiti.push(`${c?'OK  ':'KO  '} ${n}${x?' — '+x:''}`);
+(async()=>{const b=await chromium.launch();
+const nuovaPagina=async()=>{const ctx=await b.newContext({...devices['Pixel 7'],locale:'it-IT'}); const p=await ctx.newPage();
+  p.errori=[]; p.attesi=[]; p.on('pageerror',e=>p.errori.push(e.message));
+  p.on('response',async r=>{ const u=r.url(); if(u.includes('/api/')&&r.status()>=400&&!u.endsWith('/api/me')){ const t=r.status()+' '+u.replace(/^.*\/api/,'/api')+' '+(await r.text()).slice(0,120); (p.atteso&&p.atteso(r)?p.attesi:p.errori).push(t);} });
+  return p;};
+const sessione=async(nome)=>{const p=await nuovaPagina();
+  await p.goto(U+'/'); await p.waitForTimeout(700); await p.fill('#a-nome',nome); await p.fill('#a-pw','prova-'+nome); await p.tap('#f-accesso button[type=submit]'); await p.waitForTimeout(1000); return p;};
+const api=(p,path)=>p.evaluate(async(x)=>(await fetch('/api'+x)).json(),path);
+const aperto=(p)=>p.evaluate(()=>document.querySelector('#dialogo').open);
+const salva=async(p)=>{ await p.tap('#dialogo-form button[type=submit]'); await p.waitForTimeout(900); return !(await aperto(p)); };
+const vai=async(p,h)=>{ await p.goto(U+'/#/'+h); await p.waitForTimeout(900); };
+const bobina=async(p,colore)=>(await api(p,'/bobine?archiviate=true')).bobine.find(x=>x.colore_nome===colore);
+
+// ===== Bruno (gestore) =====
+let m=await sessione('Bruno');
+await vai(m,'bobine');
+ok('Magazzino: 5 slot sempre mostrati in ordine', (await m.$$eval('.slot figcaption b',e=>e.map(x=>x.textContent))).join(',')==='Slot 1,Slot 2,Slot 3,Slot 4,Esterno');
+// 1. nuova bobina con NUOVO spool (prezzo con la virgola)
+await m.tap('#b-nuova'); await m.waitForTimeout(400);
+ok('Nuova bobina: prezzo abilitato', !(await m.$eval('#bo-prezzo',e=>e.disabled)));
+await m.selectOption('#bo-mat','PETG'); await m.fill('#bo-colnome','Nero'); await m.fill('#bo-prezzo','22,50');
+await m.tap('#bo-spool-modo [data-v=nuovo]'); await m.waitForTimeout(200);
+ok('Scelta "Nuovo" mostra i campi dello spool', await m.isVisible('#ns-marca'));
+await m.screenshot({path:FOTO+'/e2e_nuova_bobina.png'});
+ok('Bruno: salva bobina + nuovo spool', await salva(m), m.errori.join(' | '));
+let petg=await bobina(m,'Nero');
+ok('Bobina "PETG Nero" a 22.50 con spool', petg && petg.nome==='PETG Nero' && petg.prezzo==='22.50' && !!petg.spool, JSON.stringify(petg&&[petg.nome,petg.prezzo,petg.spool]));
+// 2. ricarica senza spool
+await m.tap('#b-nuova'); await m.waitForTimeout(400);
+await m.selectOption('#bo-mat','PLA'); await m.fill('#bo-var','Matte'); await m.fill('#bo-colnome','Bianco'); await m.fill('#bo-prezzo','19.9');
+ok('Bruno: salva ricarica senza spool', await salva(m), m.errori.join(' | '));
+let pla=await bobina(m,'Bianco');
+ok('Ricarica senza spool, non caricabile', pla && !pla.spool && !pla.caricabile);
+// 3. spool separato
+await vai(m,'bobine'); await m.tap('#m-schede [data-s=spool]'); await m.waitForTimeout(700);
+await m.tap('#b-nuova'); await m.waitForTimeout(400);
+await m.fill('#sp-marca','Sunlu'); await m.fill('#sp-mod','Plastica 1 kg');
+ok('Bruno: salva spool separato', await salva(m), m.errori.join(' | '));
+let k=(await api(m,'/spool')).contatori;
+ok('Contatori spool 2 totali / 1 occupato / 1 disponibile', k.totali===2&&k.occupati===1&&k.disponibili===1, JSON.stringify(k));
+await m.screenshot({path:FOTO+'/e2e_spool.png'});
+// 4. associa lo spool libero alla ricarica
+await m.tap('#m-schede [data-s=materiali]'); await m.waitForTimeout(700);
+await m.tap(`[data-associa="${pla.id}"]`); await m.waitForTimeout(400);
+ok('Associa: proposto solo lo spool libero', (await m.$$eval('#as-spool option',e=>e.map(x=>x.textContent))).every(t=>t.includes('Sunlu')));
+ok('Bruno: salva associazione', await salva(m), m.errori.join(' | '));
+k=(await api(m,'/spool')).contatori; ok('Dopo l\'associazione 0 disponibili', k.disponibili===0&&k.occupati===2, JSON.stringify(k));
+// 5. Slot 1 ← PETG nero
+await vai(m,'bobine'); await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400);
+await m.selectOption('#sl-mat',petg.id); ok('Bruno: carica PETG in Slot 1', await salva(m), m.errori.join(' | '));
+let pos=await api(m,'/posizioni'); ok('Slot 1 contiene PETG Nero', pos.slot[0].materiale&&pos.slot[0].materiale.id===petg.id);
+// 6. Slot 1 ← PLA bianco: serve la conferma di sostituzione
+await vai(m,'bobine'); await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400);
+await m.selectOption('#sl-mat',pla.id);
+m.atteso=(r)=>r.status()===409&&r.url().includes('/posizioni/');
+await m.tap('#dialogo-form button[type=submit]'); await m.waitForTimeout(1000);
+const testo=await m.textContent('#dialogo-form');
+ok('Avviso di sostituzione', await aperto(m) && testo.includes('Slot 1 contiene PETG Nero') && testo.includes('tornerà in magazzino'), testo.slice(0,160));
+await m.screenshot({path:FOTO+'/e2e_sostituzione.png'});
+await m.tap('[data-chiudi]'); await m.waitForTimeout(400);
+pos=await api(m,'/posizioni'); ok('Annulla: Slot 1 invariato', pos.slot[0].materiale.id===petg.id);
+await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400); await m.selectOption('#sl-mat',pla.id);
+await m.tap('#dialogo-form button[type=submit]'); await m.waitForTimeout(1000);
+ok('Bruno: conferma sostituzione', await salva(m), m.errori.join(' | '));
+m.atteso=null;
+pos=await api(m,'/posizioni'); petg=await bobina(m,'Nero');
+ok('Slot 1 = PLA, PETG in magazzino con il suo spool', pos.slot[0].materiale.id===pla.id && !petg.slot && !!petg.spool);
+// 7. modifica PETG: variante → nome composto
+await vai(m,'bobine'); await m.tap(`[data-modifica="${petg.id}"]`); await m.waitForTimeout(400);
+await m.fill('#bo-var','HF'); ok('Bruno: salva modifica bobina', await salva(m), m.errori.join(' | '));
+ok('Nome ricomposto "PETG HF Nero"', (await bobina(m,'Nero')).nome==='PETG HF Nero');
+await vai(m,'home'); await m.screenshot({path:FOTO+'/e2e_home.png'});
+ok('Home: In stampante + In magazzino', (await m.textContent('#vista')).includes('In stampante') && (await m.textContent('#vista')).includes('In magazzino'));
+
+// ===== Carla: crea l'accesso dall'app =====
+let a=await nuovaPagina();
+await a.goto(U+'/'); await a.waitForTimeout(700); await a.tap('[data-s=crea]'); await a.waitForTimeout(300);
+await a.selectOption('#a-nome','Carla'); await a.fill('#a-pw','password-carla'); await a.fill('#a-pw2','password-carla'); await a.tap('#f-accesso button[type=submit]'); await a.waitForTimeout(1200);
+ok('Carla: crea accesso dall\'app', (await api(a,'/me')).nome==='Carla');
+await vai(a,'bobine');
+ok('Carla (non gestore): slot non modificabili', (await a.$$('[data-slot]')).length===0);
+await a.tap(`[data-modifica="${pla.id}"]`); await a.waitForTimeout(400);
+ok('Carla: prezzo bloccato sulla bobina di Bruno', await a.$eval('#bo-prezzo',e=>e.disabled));
+await a.fill('#bo-dove','Box asciutto'); await a.selectOption('#bo-asc','da_asciugare');
+ok('Carla: salva dove e asciugatura', await salva(a), a.errori.join(' | '));
+pla=await bobina(a,'Bianco'); ok('Dove e asciugatura salvati', pla.dove==='Box asciutto'&&pla.stato_asciugatura==='da_asciugare');
+// bobina sua inserita per errore → Elimina
+await vai(a,'bobine'); await a.tap('#b-nuova'); await a.waitForTimeout(400);
+await a.fill('#bo-colnome','Rosso'); await a.fill('#bo-marca','Sunlu'); await a.uncheck('#bo-bambu'); await a.fill('#bo-prezzo','15');
+ok('Carla: salva bobina non originale', await salva(a), a.errori.join(' | '));
+const rossa=await bobina(a,'Rosso'); ok('Marker "originale Bambu" = no', rossa && rossa.originale_bambu===false && rossa.marca==='Sunlu');
+await vai(a,'bobine'); await a.tap(`[data-elimina="${rossa.id}"]`); await a.waitForTimeout(400);
+ok('Carla: elimina bobina mai usata', await salva(a), a.errori.join(' | '));
+ok('Bobina eliminata', !(await bobina(a,'Rosso')));
+// stampa con grammi con la virgola sul PETG
+await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',petg.id);
+await a.fill('[data-campo=grammi]','42,5'); await a.fill('#r-ore','1'); await a.fill('#r-min','30'); await a.fill('#r-desc','Portachiavi'); await a.waitForTimeout(700);
+await a.tap('#r-salva'); await a.waitForTimeout(1200);
+const st=await api(a,'/stampe'); ok('Carla: stampa registrata (42,5 g, 1h30)', st.length===1 && st[0].consumi[petg.id]==='42.5', JSON.stringify(st.map(x=>[x.descrizione,x.consumi]))+' '+a.errori.join(' | '));
+// spesa, pagamento, prenotazione
+await vai(a,'conti'); await a.tap('#c-spesa'); await a.waitForTimeout(400);
+await a.fill('#sp-desc','Colla stick'); await a.fill('#sp-imp','6,90'); ok('Carla: salva spesa', await salva(a), a.errori.join(' | '));
+await vai(a,'conti');
+const paga=await a.$('[data-paga]'); if (paga) { await paga.tap(); await a.waitForTimeout(400); ok('Carla: salva "Ho pagato"', await salva(a), a.errori.join(' | ')); } else ok('Carla: pulsante Ho pagato presente', false);
+await vai(a,'prenota'); await a.tap('#p-nuova'); await a.waitForTimeout(400);
+await a.fill('#pr-desc','Ingranaggi'); ok('Carla: salva prenotazione', await salva(a), a.errori.join(' | '));
+ok('Prenotazione presente', (await api(a,'/prenotazioni')).length===1);
+
+// ===== Bruno: conferma esaurimento del PETG (in magazzino) =====
+await vai(m,'bobine'); await m.tap(`[data-esaurita="${petg.id}"]`); await m.waitForTimeout(400);
+ok('Esaurimento: la conferma spiega che lo spool torna disponibile', (await m.textContent('#dialogo-form')).includes('torna disponibile'));
+ok('Bruno: conferma esaurimento', await salva(m), m.errori.join(' | '));
+k=(await api(m,'/spool')).contatori; ok('Spool del PETG di nuovo disponibile', k.disponibili===1, JSON.stringify(k));
+ok('PETG esaurito ma nello storico', (await bobina(m,'Nero')).stato==='esaurito' && (await api(m,'/stampe')).length===1);
+await m.tap('#b-filtri [data-f=esaurite]'); await m.waitForTimeout(600);
+await m.tap(`[data-ripristina="${petg.id}"]`); await m.waitForTimeout(800);
+ok('Bruno: ripristina bobina esaurita', (await bobina(m,'Nero')).stato==='attivo', m.errori.join(' | '));
+
+// ===== Anna (admin): regole e gestore =====
+let z=await sessione('Anna'); await vai(z,'impostazioni');
+await z.fill('#i-kwh','0,28'); await z.tap('#f-regole button[type=submit]'); await z.waitForTimeout(1000);
+ok('Anna: regole salvate con 0,28 €/kWh', (await api(z,'/regole')).prezzo_kwh==='0.28', z.errori.join(' | '));
+await vai(z,'impostazioni'); await z.selectOption('#i-gestore','Carla'); await z.tap('#f-gestore button[type=submit]'); await z.waitForTimeout(900);
+ok('Anna: gestore cambiato in Carla', (await api(a,'/posizioni')).gestore==='Carla', z.errori.join(' | '));
+await vai(z,'impostazioni'); await z.selectOption('#i-gestore','Bruno'); await z.tap('#f-gestore button[type=submit]'); await z.waitForTimeout(900);
+ok('Anna: gestore di nuovo Bruno', (await api(z,'/posizioni')).gestore==='Bruno');
+// Chi ha comprato cosa (Conti) e filtro "Comprate da" (Magazzino)
+await vai(z,'conti'); await z.tap('[data-acquisti="Bruno"] summary'); await z.waitForTimeout(400);
+const acqTesto=await z.textContent('[data-acquisti="Bruno"]');
+ok('Conti: Bruno, filamento anticipato e già rimborsato', acqTesto.includes('anticipato') && acqTesto.includes('Già rimborsato') && acqTesto.includes('PLA Matte Bianco'), acqTesto.replace(/\s+/g,' ').slice(0,180));
+await vai(z,'bobine'); await z.selectOption('#b-chi','Bruno'); await z.waitForTimeout(700);
+ok('Magazzino: filtro Comprate da Bruno', (await z.textContent('#vista')).includes('Bruno: 2 bobine') , (await z.$$eval('.bobina .nome',e=>e.map(x=>x.textContent))).join(','));
+await z.selectOption('#b-chi',''); await z.waitForTimeout(500);
+// Bruno non può eliminare la stampa di Carla: niente ✕
+await vai(m,'conti'); await m.tap('#c-stampe summary'); await m.waitForTimeout(900);
+ok('Bruno: stampa di Carla in elenco ma senza ✕', (await m.$$('#c-stampe .riga')).length===1 && !(await m.$('#c-stampe [data-elimina-stampa]')));
+// Anna (admin) elimina la stampa di Carla da Conti → Stampe registrate
+await vai(z,'conti'); await z.tap('#c-stampe summary'); await z.waitForTimeout(900);
+const x=await z.$('#c-stampe [data-elimina-stampa]');
+if (x) { await x.tap(); await z.waitForTimeout(400); ok('Anna: elimina stampa altrui', await salva(z), z.errori.join(' | ')); }
+else ok('Anna: ✕ sulla stampa di Carla', false);
+ok('Stampa eliminata, grammi tornati alla bobina', (await api(z,'/stampe')).length===0 && (await bobina(z,'Nero')).grammi_rimasti==='1000');
+// Anna elimina uno spool libero
+await vai(z,'bobine'); await z.tap('#m-schede [data-s=spool]'); await z.waitForTimeout(700);
+const prima=(await api(z,'/spool')).spool.length; const del=await z.$('[data-elimina-spool]');
+if (del) { await del.tap(); await z.waitForTimeout(400); ok('Anna: elimina spool libero', await salva(z), z.errori.join(' | ')); }
+else ok('Anna: pulsante Elimina spool', false);
+ok('Spool eliminato', (await api(z,'/spool')).spool.length===prima-1);
+// Bruno conferma il pagamento
+await vai(m,'conti'); const conf=await m.$('[data-conferma]');
+if (conf) { await conf.tap(); await m.waitForTimeout(800); ok('Bruno: conferma pagamento', (await api(m,'/pagamenti'))[0].confermato===true); } else ok('Bruno: pagamento da confermare visibile', false);
+
+// ===== Bozze: Carla simula, solo lui la vede, poi conferma "Stampata" =====
+await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',petg.id);
+await a.fill('[data-campo=grammi]','50'); await a.fill('#r-ore','2'); await a.fill('#r-desc','Vaso di prova'); await a.waitForTimeout(600);
+await a.tap('#r-bozza'); await a.waitForTimeout(1200);
+ok('Carla: salva bozza', (await api(a,'/bozze')).length===1, a.errori.join(' | '));
+ok('Bozza fuori dai conti e invisibile agli altri', (await api(a,'/stampe')).length===0 && (await api(m,'/bozze')).length===0 && (await api(z,'/bozze')).length===0);
+await vai(a,'home');
+ok('Home di Carla: "Le mie bozze"', (await a.textContent('#vista')).includes('Le mie bozze'));
+await vai(m,'home'); ok('Home di Bruno: nessuna bozza', !(await m.textContent('#vista')).includes('Le mie bozze'));
+await a.tap('[data-bozza]'); await a.waitForTimeout(1000);
+ok('Bozza riaperta con i dati', (await a.$eval('#r-desc',e=>e.value))==='Vaso di prova' && (await a.$eval('[data-campo=grammi]',e=>e.value))==='50');
+await a.screenshot({path:FOTO+'/e2e_bozza.png'});
+await a.fill('[data-campo=grammi]','46'); await a.waitForTimeout(400);
+await a.tap('#r-conferma'); await a.waitForTimeout(400);
+ok('Carla: conferma "Stampata"', await salva(a), a.errori.join(' | '));
+let def=await api(z,'/stampe');
+ok('Bozza diventata definitiva con i grammi reali', def.length===1 && def[0].consumi[petg.id]==='46' && (await api(a,'/bozze')).length===0, JSON.stringify(def.map(x=>x.consumi)));
+// ===== Stampa comune: Bruno stampa un pezzo per la stampante =====
+await vai(m,'registra'); await m.tap('#r-tipo [data-v=comune]'); await m.waitForTimeout(200);
+ok('Comune: "Chi l\'ha lanciata" e nota divisione', (await m.textContent('#r-chi-etichetta'))==="Chi l'ha lanciata" && (await m.textContent('#r-tipo-nota')).includes('parti uguali'));
+await m.selectOption('[data-campo=bobina_id]',pla.id); await m.fill('[data-campo=grammi]','30'); await m.fill('#r-desc','Supporto bobina'); await m.waitForTimeout(800);
+ok('Anteprima: quota a testa', (await m.textContent('#r-costo')).includes('a testa'));
+await m.screenshot({path:FOTO+'/e2e_comune.png'});
+await m.tap('#r-salva'); await m.waitForTimeout(1200);
+def=await api(z,'/stampe'); const com=def.find(x=>x.comune);
+ok('Stampa comune salvata', !!com && com.descrizione==='Supporto bobina', m.errori.join(' | '));
+await vai(z,'home'); ok('Home: etichetta Comune', (await z.textContent('#vista')).includes('lanciata da Bruno'));
+
+// ===== 0.8: scheda dettagliata, Archivio, pagina della stampa, modifica =====
+ok('Barra: 5 voci con Archivio, senza Conti', (await a.$$eval('#barra a',e=>e.filter(x=>x.offsetParent!==null).map(x=>x.dataset.tab))).join(',')==='home,prenota,registra,archivio,bobine');
+await vai(a,'registra'); await a.fill('#r-desc','Porta-cuffie'); await a.selectOption('[data-campo=bobina_id]',pla.id);
+await a.fill('[data-campo=grammi]','64'); await a.fill('#r-ore','3'); await a.fill('#r-min','15'); await a.fill('#r-ora','21:30');
+await a.tap('#r-tipo [data-v=altri]'); await a.fill('#r-dest','regalo a Luca');
+await a.tap('#r-esito [data-v=parziale]'); await a.selectOption('#r-motivo','layer_shift');
+await a.tap('#r-tecnica summary'); await a.fill('#t-piatto','Textured PEI'); await a.selectOption('#t-ugd','0.4'); await a.fill('#t-layer','0,2'); await a.selectOption('#t-sup','albero');
+await a.tap('#r-altro summary'); await a.fill('#r-note','Rifare con più pareti'); await a.tap('#r-voto [data-v="4"]');
+await a.fill('#r-etichetta','casa'); await a.press('#r-etichetta','Enter'); await a.waitForTimeout(500);
+ok('Fine calcolata dall\'ora di inizio', (await a.textContent('#r-fine')).includes('00:45'), await a.textContent('#r-fine'));
+await a.tap('#r-salva'); await a.waitForTimeout(1300);
+let pc=(await api(a,'/stampe?limite=1000')).find(x=>x.descrizione==='Porta-cuffie');
+ok('Carla: salva scheda dettagliata', !!pc && pc.esito==='parziale' && pc.motivo_fallimento==='layer_shift' && pc.voto===4 && pc.etichette.join()==='casa'
+   && pc.per_altri && pc.destinatario==='regalo a Luca' && pc.tecnica.layer_mm==='0.2' && pc.tecnica.supporti==='albero' && pc.ora_inizio==='21:30', JSON.stringify(pc&&[pc.esito,pc.tecnica])+' '+a.errori.join(' | '));
+await vai(a,'archivio');
+ok('Archivio: tutte le stampe definitive', (await a.$$('.scheda-stampa')).length===(await api(a,'/stampe?limite=1000')).length);
+await a.selectOption('#a-esito','parziale'); await a.waitForTimeout(800);
+ok('Archivio: filtro per esito', (await a.$$('.scheda-stampa')).length===1);
+await a.screenshot({path:FOTO+'/e2e_archivio.png'});
+await a.tap('.scheda-stampa'); await a.waitForTimeout(1000);
+const det=await a.textContent('#vista');
+ok('Pagina stampa: dati tecnici, note, motivo', det.includes('Porta-cuffie') && det.includes('Layer shift') && det.includes('0,2 mm') && det.includes('Rifare con più pareti') && /fine .*00:45/.test(det));
+await a.tap('#s-modifica'); await a.waitForTimeout(1000);
+ok('Modifica: scheda precompilata', (await a.$eval('#r-desc',e=>e.value))==='Porta-cuffie' && (await a.$eval('#t-layer',e=>e.value))==='0,2');
+await a.fill('#r-note','Rifare con 3 pareti'); await a.fill('[data-campo=grammi]','70'); await a.tap('#r-salva'); await a.waitForTimeout(1300);
+pc=(await api(a,'/stampe?limite=1000')).find(x=>x.descrizione==='Porta-cuffie');
+ok('Carla: modifica salvata e ricalcolata', pc.note==='Rifare con 3 pareti' && pc.consumi[pla.id]==='70' && !!pc.modificata, a.errori.join(' | '));
+ok('Modifica nel registro', (await api(z,'/registro')).some(r=>r.azione==='stampa modificata'));
+await vai(m,'stampa/'+pc.id); ok('Bruno: niente Modifica sulla stampa di Carla', !(await m.$('#s-modifica')));
+await vai(z,'stampa/'+pc.id); ok('Anna (admin): può modificare', !!(await z.$('#s-modifica')));
+
+// ===== 0.8.2: allegati (foto, file 3D), galleria, import .3mf con scelta dei piatti, Ristampa =====
+const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+await vai(a,'stampa/'+pc.id);
+await a.setInputFiles('#s-file',[{name:'foto.png',mimeType:'image/png',buffer:PNG},{name:'pezzo.stl',mimeType:'model/stl',buffer:Buffer.from('solid x\nendsolid x\n')}]);
+await a.waitForSelector('#g-scorri img',{timeout:15000}).catch(()=>{}); await a.waitForTimeout(600);
+let det2=await api(a,'/stampe/'+pc.id);
+ok('Carla: carica foto e .stl', det2.allegati.length===2 && det2.copertina===det2.allegati.find(x=>x.tipo==='foto').id, JSON.stringify(det2.allegati.map(x=>[x.nome,x.tipo]))+' '+a.errori.join(' | '));
+ok('Galleria e sezione File', await a.isVisible('#g-scorri img') && (await a.textContent('#vista')).includes('pezzo.stl'));
+await a.screenshot({path:FOTO+'/e2e_galleria.png'});
+await vai(m,'home'); await vai(m,'stampa/'+pc.id); await m.waitForSelector('#g-scorri img',{timeout:10000}).catch(()=>{});
+ok('Bruno vede la galleria ma non può eliminare i file di Carla', await m.isVisible('#g-scorri img') && !(await m.$('[data-elimina-allegato]')));
+await vai(a,'stampa/'+pc.id); const stl=det2.allegati.find(x=>x.tipo==='modello').id;
+await a.tap(`[data-elimina-allegato="${stl}"]`); await a.waitForTimeout(400);
+ok('Carla: elimina il file .stl', await salva(a) && (await api(a,'/stampe/'+pc.id)).allegati.length===1, a.errori.join(' | '));
+await vai(a,'archivio'); ok('Archivio: copertina con la foto', !!(await a.$('.scheda-stampa .copertina img')));
+const F3MF=process.env.E2E_3MF;
+if (F3MF) {
+  const bozzePrima=(await api(a,'/bozze')).length;
+  await vai(a,'registra'); await a.setInputFiles('#r-3mf',F3MF);
+  await a.waitForSelector('#r-3mf-piatti [data-piatto]',{timeout:30000}).catch(()=>{});
+  const piatti=(await a.$$('#r-3mf-piatti [data-piatto]')).length;
+  ok('Import .3mf: piatti con anteprima', piatti>=2 && (await a.$$('#r-3mf-piatti img')).length===piatti, `${piatti} piatti `+a.errori.join(' | '));
+  await a.screenshot({path:FOTO+'/e2e_import_3mf.png',fullPage:true});
+  for (const c of await a.$$('#r-3mf-piatti [data-piatto]')) await c.check();
+  await a.waitForTimeout(300);
+  ok('Più piatti: "Unisci" e "Salva N bozze"', await a.isVisible('#r-3mf-unisci-box') && await a.isVisible('#r-3mf-bozze'));
+  await a.tap('#r-3mf-bozze'); await a.waitForTimeout(2000);
+  const bozze=await api(a,'/bozze');
+  ok('Una bozza per piatto, ognuna col suo .3mf', bozze.length===bozzePrima+piatti && bozze.slice(0,piatti).every(b=>b.allegati.some(x=>x.nome.endsWith('.3mf')&&x.piatto)), a.errori.join(' | '));
+  // un solo piatto → compila la scheda e salva come stampa
+  await vai(a,'registra'); await a.setInputFiles('#r-3mf',F3MF);
+  await a.waitForSelector('#r-3mf-piatti [data-piatto="2"]',{timeout:30000});
+  await a.check('#r-3mf-piatti [data-piatto="2"]'); await a.waitForTimeout(200); await a.tap('#r-3mf-compila'); await a.waitForTimeout(800);
+  ok('Compila: tempo e tecnica dal piatto 2', (await a.$eval('#r-ore',e=>e.value))==='1' && (await a.$eval('#r-min',e=>e.value))==='48' && (await a.$eval('#t-layer',e=>e.value))==='0,16', [await a.$eval('#r-ore',e=>e.value),await a.$eval('#r-min',e=>e.value)].join(':'));
+  await a.tap('#r-salva'); await a.waitForTimeout(1500);
+  ok('Dopo il salvataggio si apre la pagina della stampa', (await a.evaluate(()=>location.hash)).startsWith('#/stampa/'));
+  const nuova=await api(a,'/stampe/'+decodeURIComponent((await a.evaluate(()=>location.hash)).split('/')[2]));
+  ok('Stampa dal piatto 2 con .3mf e copertina', nuova.allegati.some(x=>x.piatto===2) && !!nuova.copertina && nuova.tecnica.profilo, JSON.stringify(nuova.tecnica));
+  await a.tap('#s-ristampa'); await a.waitForTimeout(1500);
+  ok('Ristampa: si apre una nuova bozza', (await a.textContent('h1'))==='Bozza' && (await api(a,'/bozze')).length===bozzePrima+piatti+1);
+} else esiti.push('--   Import .3mf non provato: imposta E2E_3MF con il percorso di un .gcode.3mf');
+await vai(z,'impostazioni'); ok('Impostazioni: spazio dei file', (await z.textContent('#vista')).includes('Spazio usato'));
+
+// ===== 0.9.0: orari vietati, prenotazioni su più giorni con materiali, preparazione, spese correggibili, file nella scheda, note =====
+const iso=(d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const domani=iso(new Date(Date.now()+864e5));
+await vai(m,'impostazioni'); await m.tap('#b-orario'); await m.waitForTimeout(400);
+await m.fill('#ov-dalle','23:00'); await m.fill('#ov-alle','07:00'); await m.fill('#ov-nota','Si dorme');
+ok('Bruno (ospite): aggiunge orario vietato', await salva(m) && (await api(m,'/orari-vietati')).orari.length===1, m.errori.join(' | '));
+await vai(a,'impostazioni'); ok('Carla: vede la fascia ma non la modifica', (await a.textContent('#vista')).includes('23:00–07:00') && !(await a.$('#b-orario')));
+await vai(a,'prenota'); await a.tap('#p-nuova'); await a.waitForTimeout(700);
+await a.fill('#pr-data',domani); await a.fill('#pr-ini','23:30'); await a.fill('#pr-ore','2'); await a.fill('#pr-desc','Elmo');
+a.atteso=(r)=>r.status()===409&&r.url().includes('/prenotazioni');
+ok('Prenotazione in orario vietato rifiutata', !(await salva(a)) && a.attesi.some(t=>t.includes('Si dorme')), a.attesi.join(' | '));
+a.atteso=null;
+await a.fill('#pr-ini','20:00'); await a.fill('#pr-ore','30'); await a.fill('#pr-min','0'); await a.waitForTimeout(200);
+ok('Fine calcolata su più giorni', (await a.textContent('#pr-calcolo')).includes('alle 02:00'), await a.textContent('#pr-calcolo'));
+await a.tap('#pr-mat summary'); await a.check(`#pr-mat [data-bob="${pla.id}"]`); await a.fill(`#pr-mat [data-g="${pla.id}"]`,'120');
+ok('Carla: salva prenotazione di 30 ore con materiale', await salva(a), a.errori.join(' | '));
+let lunga=(await api(a,'/prenotazioni')).find(p=>p.descrizione==='Elmo');
+ok('Prenotazione lunga con materiale richiesto', !!lunga && lunga.inizio===`${domani}T20:00` && lunga.materiali.length===1 && lunga.materiali[0].grammi==='120', JSON.stringify(lunga&&[lunga.inizio,lunga.fine,lunga.materiali]));
+await vai(a,'home'); await vai(a,'prenota'); await a.tap(`[data-g="${domani}"]`); await a.waitForTimeout(600);
+await a.tap(`.lista [data-pren="${lunga.id}"]`); await a.waitForTimeout(400);
+ok('Dettaglio della prenotazione dalla vista del giorno', (await a.textContent('#dialogo-form')).includes('30 h 00 min'));
+await a.tap('#pd-modifica'); await a.waitForTimeout(800); await a.fill('#pr-desc','Elmo v2');
+ok('Carla: modifica prenotazione', await salva(a) && (await api(a,'/prenotazioni')).some(p=>p.id===lunga.id&&p.descrizione==='Elmo v2'), a.errori.join(' | '));
+lunga=(await api(m,'/prenotazioni')).find(p=>p.id===lunga.id);
+if (lunga.stato==='da_preparare') { await vai(m,'home'); ok('Home del gestore: materiali da preparare', !!(await m.$(`[data-rifiuta="${lunga.id}"]`))); }
+await vai(m,'home'); await vai(m,'prenota'); await m.tap(`[data-g="${domani}"]`); await m.waitForTimeout(600);
+await m.tap(`.lista [data-pren="${lunga.id}"]`); await m.waitForTimeout(400);
+await m.tap(`#dialogo-form [data-rifiuta="${lunga.id}"]`); await m.waitForTimeout(400); await m.fill('#pp-nota','Il PLA bianco serve a me');
+ok('Bruno (gestore): rifiuta i materiali con nota', await salva(m) && (await api(a,'/prenotazioni')).find(p=>p.id===lunga.id).stato==='rifiutato', m.errori.join(' | '));
+await vai(a,'home'); await vai(a,'prenota'); await a.tap(`[data-g="${domani}"]`); await a.waitForTimeout(600);
+await a.tap(`.lista [data-cancella="${lunga.id}"]`); await a.waitForTimeout(400);
+ok('Carla: cancella dalla vista del giorno (con conferma)', await salva(a) && !(await api(a,'/prenotazioni')).some(p=>p.id===lunga.id), a.errori.join(' | '));
+// spese correggibili
+await vai(a,'conti'); const colla=(await api(a,'/spese')).find(s=>s.descrizione==='Colla stick');
+await a.tap(`[data-modifica-spesa="${colla.id}"]`); await a.waitForTimeout(400); await a.fill('#sp-imp','7,50');
+ok('Carla: corregge la spesa', await salva(a) && (await api(a,'/spese')).find(s=>s.id===colla.id).importo==='7.50', a.errori.join(' | '));
+await vai(a,'conti'); await a.tap(`[data-annulla-spesa="${colla.id}"]`); await a.waitForTimeout(400);
+ok('Carla: annulla la spesa (resta barrata)', await salva(a) && (await api(a,'/spese')).find(s=>s.id===colla.id).annullata===true && !!(await a.$('#c-spese .riga.annullata')), a.errori.join(' | '));
+// file dentro la scheda: nuova stampa (in attesa) e modifica (subito)
+await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',pla.id); await a.fill('[data-campo=grammi]','12'); await a.fill('#r-desc','Gancio con foto');
+await a.tap('#r-file summary'); await a.setInputFiles('#r-file-input',{name:'gancio.png',mimeType:'image/png',buffer:PNG});
+await a.waitForSelector('#r-file-elenco .file-voce',{timeout:15000}).catch(()=>{});
+await a.tap('#r-salva'); await a.waitForTimeout(1500);
+const gancio=(await api(a,'/stampe?limite=1000')).find(x=>x.descrizione==='Gancio con foto');
+ok('Nuova stampa con foto caricata dalla scheda', !!gancio && gancio.allegati.length===1 && gancio.copertina===gancio.allegati[0].id, a.errori.join(' | '));
+await vai(a,'stampa/'+gancio.id); await a.tap('#s-modifica'); await a.waitForTimeout(1000);
+await a.setInputFiles('#r-file-input',{name:'schema.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF\n')});
+await a.waitForSelector('#r-file-elenco .file-voce:nth-of-type(2)',{timeout:15000}).catch(()=>{});   // niente waitForFunction: la regola di sicurezza della pagina vieta "eval"
+ok('Modifica stampa: file aggiunto subito', (await api(a,'/stampe/'+gancio.id)).allegati.length===2, a.errori.join(' | '));
+// note di sviluppo: solo l'amministratore
+ok('Carla: niente box Note sviluppo', !(await a.$('#note-sv-btn')));
+await vai(z,'home'); await z.tap('#note-sv-btn'); await z.waitForTimeout(500); await z.fill('#note-sv-testo','Prova nota dal telefono');
+await z.tap('#note-sv-salva'); await z.waitForTimeout(900);
+// ===== 0.9.2: bobina "pagata da tutti" (società, in parti uguali) =====
+if (await z.$('#note-sv.aperto')) await z.tap('#note-sv-btn');        // il box note resta aperto finché non lo si chiude
+await vai(z,'home'); await vai(z,'bobine'); await z.tap('#m-schede [data-s=materiali]'); await z.waitForTimeout(600); await z.tap('#b-nuova'); await z.waitForTimeout(500);
+await z.selectOption('#bo-mat','PLA'); await z.fill('#bo-colnome','Oro'); await z.fill('#bo-prezzo','24,00');
+await z.selectOption('#bo-chi','Tutti'); await z.waitForTimeout(200);
+ok('Pagata da tutti: tipo Comune bloccato e spiegazione', await z.isVisible('#bo-tutti-nota') && await z.$eval('#bo-tipo',e=>e.disabled&&e.value==='1'));
+ok('Anna: salva bobina pagata da tutti', await salva(z), z.errori.join(' | '));
+const oro=await bobina(z,'Oro');
+ok('Bobina della società, comune, registrata da Anna', !!oro && oro.societa && oro.comune && oro.pagata_da==='Anna', JSON.stringify(oro&&[oro.societa,oro.comune,oro.pagata_da]));
+await vai(z,'bobine'); await z.selectOption('#b-chi','Tutti'); await z.waitForTimeout(700);
+ok('Magazzino: filtro "Tutti (società)"', (await z.$$('.bobina')).length===1 && (await z.textContent('.bobina')).includes('pagata da tutti'));
+await z.selectOption('#b-chi',''); await z.waitForTimeout(500);
+await vai(z,'conti'); await z.tap('[data-acquisti="Tutti"] summary'); await z.waitForTimeout(300);
+ok('Conti: "Tutti (società)" in Chi ha comprato cosa', (await z.textContent('[data-acquisti="Tutti"]')).includes('8,00 € a testa'));
+
+// ===== 0.9.1: cruscotto in Home, Conti più chiari, Statistiche =====
+await vai(a,'home'); await a.waitForSelector('#h-numeri .riquadro',{timeout:8000}).catch(()=>{});
+ok('Home: "La stampante in numeri" con 4 riquadri e Chi stampa', (await a.$$('#h-numeri .riquadro')).length===4 && (await a.$$('#h-numeri .chi-stampa .riga')).length>=3);
+await a.tap('#h-periodo [data-v=mese]'); await a.waitForTimeout(800);
+ok('Cruscotto: periodo "Questo mese" scelto e ricordato', (await a.getAttribute('#h-periodo [data-v=mese]','aria-pressed'))==='true' && (await a.evaluate(()=>localStorage.getItem('periodo-stat')))==='mese', a.errori.join(' | '));
+await vai(a,'conti');
+ok('Conti: "Il tuo conto" con il perché', (await a.textContent('#c-mio')).includes('Il tuo conto') && (await a.$$('#c-mio .perche .riga')).length>0);
+ok('Conti: Chi spende e come per i 3 soci', (await a.$$('#c-riepilogo details')).length===3);
+const nEstratto=(await a.$$('#c-estratto .evento')).length;
+await a.selectOption('#e-tipo','stampa'); await a.waitForTimeout(900);
+ok('Estratto conto: filtro per tipo', nEstratto>0 && (await a.$$('#c-estratto .evento')).length>0 && (await a.$$('#c-estratto .tipo-spesa')).length===0, `${nEstratto} voci`);
+await a.selectOption('#e-tipo',''); await a.waitForTimeout(700);
+const parg=await a.$('details.pareggio summary .flex1');
+if (parg) { await parg.tap(); await a.waitForTimeout(300); ok('Per pareggiare: la riga si apre col perché', await a.evaluate(()=>document.querySelector('details.pareggio').open)); }
+await a.tap('#c-periodo [data-v=mese]'); await a.waitForTimeout(900);
+ok('Conti: periodo "Questo mese"', (await a.textContent('#vista')).includes('restano quelli di sempre'), a.errori.join(' | '));
+await a.tap('#c-periodo [data-v=sempre]'); await a.waitForTimeout(700);
+await vai(a,'statistiche');
+ok('Statistiche: riquadri, bobine e macchina', (await a.$$('.riquadro')).length===4 && (await a.textContent('#vista')).includes('Ore di stampa totali'), a.errori.join(' | '));
+ok('Anna: salva nota di sviluppo', (await api(z,'/note')).some(n=>n.testo==='Prova nota dal telefono'&&n.pagina==='home'), z.errori.join(' | '));
+
+// ===== 0.9.3: correzioni della rianalisi, "Hai stampato?", annullo dei pagamenti, copia dei dati =====
+const posta=(p,path,corpo)=>p.evaluate(async([x,c])=>{const r=await fetch('/api'+x,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(c||{})}); return {stato:r.status, dati:await r.json().catch(()=>null)};},[path,corpo]);
+// a nome di altri solo l'amministratore
+await vai(a,'registra'); ok('Carla: in "Chi stampa" c\'è solo lui', (await a.$$eval('#r-chi .scelta',e=>e.map(x=>x.dataset.v))).join(',')==='Carla');
+await vai(z,'registra'); ok('Anna (admin): può scegliere tutti i soci', (await z.$$('#r-chi .scelta')).length===3);
+// 0.10.1: anche il gestore della stampante registra stampe per gli altri
+await vai(m,'registra'); ok('Bruno (gestore): può scegliere tutti i soci', (await m.$$('#r-chi .scelta')).length===3);
+await m.tap('#r-chi [data-v=Carla]'); await m.selectOption('[data-campo=bobina_id]',pla.id); await m.fill('[data-campo=grammi]','3'); await m.fill('#r-desc','Lanciata da Bruno per Carla');
+await m.waitForTimeout(600); await m.tap('#r-salva'); await m.waitForTimeout(1500);
+const perCarla=(await api(m,'/stampe?limite=1000')).find(x=>x.descrizione==='Lanciata da Bruno per Carla');
+ok('Bruno (gestore): salva una stampa a nome di Carla', !!perCarla && perCarla.chi==='Carla' && perCarla.creata_da==='Bruno', m.errori.join(' | '));
+// più grammi di quelli rimasti: l'app chiede conferma prima di salvare
+await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',pla.id); await a.fill('[data-campo=grammi]','5000'); await a.fill('#r-desc','Troppo filamento');
+await a.waitForTimeout(700); await a.tap('#r-salva'); await a.waitForTimeout(1200);
+ok('Grammi oltre il residuo: conferma prima di salvare', await aperto(a) && (await a.textContent('#dialogo-form')).includes('ne restano'), a.errori.join(' | '));
+await a.tap('#dialogo-form [data-chiudi]'); await a.waitForTimeout(300);
+ok('Annullando non si salva niente', !(await api(a,'/stampe?limite=1000')).some(x=>x.descrizione==='Troppo filamento'));
+// una stampa fatta con una bobina poi esaurita si modifica ancora, e la bobina resta nella scheda
+const viola=(await posta(a,'/bobine',{materiale:'PLA',marca:'Sunlu',colore_nome:'Viola',prezzo:'15',grammi:1000})).dati.id;
+const stViola=(await posta(a,'/stampe',{consumi:[{bobina_id:viola,grammi:'30'}],ore:'1',descrizione:'Staffa viola'})).dati.id;
+ok('Carla: esaurisce la sua bobina viola', (await posta(a,`/bobine/${viola}/esaurita`,{conferma:true})).stato===200);
+await vai(a,'stampa/'+stViola); await a.tap('#s-modifica'); await a.waitForTimeout(1000);
+ok('Modifica: la bobina esaurita resta scelta', (await a.$eval('[data-campo=bobina_id]',e=>e.value))===viola && (await a.$eval('[data-campo=bobina_id]',e=>e.selectedOptions[0].textContent)).includes('esaurita'));
+await a.fill('#r-desc','Staffa viola corretta'); await a.tap('#r-salva'); await a.waitForTimeout(1500);
+const violaDopo=await api(a,'/stampe/'+stViola);
+ok('Carla: salva la stampa con la bobina esaurita', violaDopo.descrizione==='Staffa viola corretta' && violaDopo.consumi[viola]==='30', a.errori.join(' | '));
+// "Hai stampato?": prenotazione passata senza stampa
+const giorniFa=(n,ora)=>{const d=new Date(Date.now()-n*864e5); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${ora}`;};
+const passata=await posta(a,'/prenotazioni',{inizio:giorniFa(6,'10:00'),fine:giorniFa(6,'12:00'),descrizione:'Prova passata'});
+await vai(a,'home');
+ok('Home: "Hai stampato?" per la prenotazione passata', passata.stato===201 && await a.isVisible(`#h-da-registrare [data-non-stampata="${passata.dati.id}"]`), JSON.stringify(passata));
+await a.tap(`[data-non-stampata="${passata.dati.id}"]`); await a.waitForTimeout(1000);
+ok('Carla: "Non stampata" toglie l\'avviso', !(await a.$('#h-da-registrare')) && (await api(a,'/riepilogo')).da_registrare.length===0, a.errori.join(' | '));
+// pagamento confermato per sbaglio: lo annulla chi ha ricevuto
+const pagSbagliato=(await posta(a,'/pagamenti',{controparte:'Bruno',importo:'3',verso:'ricevuto'})).dati.id;
+await vai(m,'conti'); ok('Bruno (ha pagato): nessun pulsante per annullare', !(await m.$(`[data-annulla-pagamento="${pagSbagliato}"]`)));
+await vai(a,'conti'); await a.tap(`[data-annulla-pagamento="${pagSbagliato}"]`); await a.waitForTimeout(400);
+ok('Carla: annulla il pagamento (resta barrato)', await salva(a) && (await api(a,'/pagamenti')).find(p=>p.id===pagSbagliato).annullato===true && !!(await a.$('#c-pagamenti .riga.annullata')), a.errori.join(' | '));
+// copia dei dati: solo l'amministratore
+await vai(a,'impostazioni'); ok('Carla: niente "Copia dei dati"', !(await a.$('#i-esporta')));
+await vai(z,'impostazioni');
+const zip=await z.evaluate(async()=>{const r=await fetch('/api/esporta?allegati=false'); const b=new Uint8Array(await r.arrayBuffer()); return {stato:r.status,tipo:r.headers.get('content-type'),firma:String.fromCharCode(b[0],b[1]),lung:b.length};});
+ok('Anna: "Copia dei dati" con due scelte e zip scaricabile', (await z.$$('#i-esporta a.bottone')).length===2 && zip.stato===200 && zip.firma==='PK' && zip.lung>1000, JSON.stringify(zip));
+// intestazioni di sicurezza: la pagina funziona con la regola che vieta il codice in linea
+const intest=await z.evaluate(async()=>{const r=await fetch('/'); return [r.headers.get('content-security-policy'),r.headers.get('x-frame-options')];});
+ok('Intestazioni di sicurezza sulla pagina', (intest[0]||'').includes("script-src 'self'") && intest[1]==='DENY');
+
+// ===== 0.10.0: aspetto dell'app scelto dall'amministratore (nome, valuta, immagine di copertina) =====
+await vai(a,'impostazioni'); ok('Carla: niente modulo "Aspetto" dell\'amministratore', !(await a.$('#f-aspetto')));
+await vai(z,'impostazioni');
+ok('Aspetto: indicati dimensione ideale e peso massimo della copertina', (await z.textContent('#as-misure')).includes('1920 × 1080') && (await z.textContent('#as-misure')).includes('25 MB'));
+ok('Anna: aspetto generico di partenza (nessun nome del gruppo nel codice)', (await z.inputValue('#as-marchio'))==='Stampante 3D' && (await z.inputValue('#as-valuta'))==='€' && !(await z.$('#as-togli')));
+await z.fill('#as-marchio','Lab di prova'); await z.fill('#as-valuta','CHF'); await z.tap('#f-aspetto button[type=submit]'); await z.waitForTimeout(1200);
+let asp=await api(z,'/aspetto');
+ok('Anna: salva nome e valuta', asp.marchio==='Lab di prova' && asp.valuta==='CHF', z.errori.join(' | '));
+await vai(z,'home');
+ok('Home: nome in alto e importi con la nuova valuta', (await z.textContent('.testata .marchio'))==='Lab di prova' && (await z.textContent('.saldo .grande')).includes('CHF'));
+await vai(z,'impostazioni'); await z.fill('#as-valuta','€'); await z.tap('#f-aspetto button[type=submit]'); await z.waitForTimeout(1200);
+await z.setInputFiles('#as-file',{name:'copertina.png',mimeType:'image/png',buffer:PNG}); await z.waitForSelector('#as-togli',{timeout:15000}).catch(()=>{});
+asp=await api(z,'/aspetto');
+ok('Anna: carica l\'immagine di copertina', !!asp.copertina && asp.valuta==='€', z.errori.join(' | '));
+await vai(z,'home');
+ok('Home: testata con la copertina', ((await z.getAttribute('.testata','style'))||'').includes('/api/aspetto/copertina?v='+asp.copertina));
+ok('Copertina servita come JPEG', await z.evaluate(async(v)=>{const r=await fetch('/api/aspetto/copertina?v='+v); return r.status===200 && r.headers.get('content-type')==='image/jpeg';},asp.copertina));
+await vai(z,'impostazioni'); await z.tap('#as-togli'); await z.waitForTimeout(400);
+ok('Anna: toglie la copertina', await salva(z) && (await api(z,'/aspetto')).copertina===null, z.errori.join(' | '));
+await vai(z,'home'); ok('Home: senza copertina resta lo sfondo neutro', !(await z.getAttribute('.testata','style')));
+
+// ===== 0.11.0: posizioni della stampante configurabili (gestore e amministratore) =====
+await vai(a,'impostazioni'); ok("Carla (né gestore né admin): niente sezione Posizioni", !(await a.$('#i-posti')));
+await vai(m,'impostazioni'); ok("Bruno (gestore): sezione Posizioni con i cinque posti", (await m.$$('#i-posti .lista .riga')).length===5);
+await m.tap('#b-posto-nuovo'); await m.waitForTimeout(400); await m.fill('#po-nome','Rullo');
+ok("Bruno: aggiunge la posizione Rullo", await salva(m) && (await api(m,'/posizioni')).slot.map(p=>p.slot).join(',')==='Slot 1,Slot 2,Slot 3,Slot 4,Esterno,Rullo', m.errori.join(' | '));
+let rullo=(await api(m,'/posizioni')).slot.find(p=>p.slot==='Rullo').id;
+await vai(m,'impostazioni'); await m.tap(`[data-posto-nome="${rullo}"]`); await m.waitForTimeout(400); await m.fill('#po-nome','Rullo laterale');
+ok("Bruno: rinomina in Rullo laterale", await salva(m) && (await api(m,'/posizioni')).slot.some(p=>p.slot==='Rullo laterale'), m.errori.join(' | '));
+await vai(m,'impostazioni'); await m.tap(`[data-posto-su="${rullo}"]`); await m.waitForTimeout(1200);
+ok("Bruno: sposta Rullo laterale prima di Esterno", (await api(m,'/posizioni')).slot.map(p=>p.slot).slice(-2).join(',')==='Rullo laterale,Esterno', m.errori.join(' | '));
+await vai(m,'bobine'); ok("Magazzino: la posizione nuova compare tra quelle in stampante", (await m.$$eval('.slot figcaption b',e=>e.map(x=>x.textContent))).includes('Rullo laterale'));
+await vai(m,'impostazioni'); await m.tap(`[data-posto-togli="${rullo}"]`); await m.waitForTimeout(400);
+ok("Bruno: toglie la posizione vuota", await salva(m) && !(await api(m,'/posizioni')).slot.some(p=>p.id===rullo), m.errori.join(' | '));
+await vai(z,'impostazioni'); ok("Anna (amministratrice): vede la sezione Posizioni", !!(await z.$('#i-posti')));
+
+// ===== 0.8.1: layout PC su schermo largo, e scelta Telefono/PC =====
+const ctxPc=await b.newContext({viewport:{width:1440,height:900},locale:'it-IT'}); const w=await ctxPc.newPage(); w.errori=[];
+w.on('pageerror',e=>w.errori.push(e.message));
+await w.goto(U+'/'); await w.waitForTimeout(700); await w.fill('#a-nome','Bruno'); await w.fill('#a-pw','prova-Bruno'); await w.click('#f-accesso button[type=submit]'); await w.waitForTimeout(1200);
+ok('PC: layout automatico "pc"', (await w.evaluate(()=>document.documentElement.dataset.layout))==='pc');
+ok('PC: barra laterale con Conti e Impostazioni', await w.isVisible('#barra a[data-tab=conti]') && await w.isVisible('#barra a[data-tab=impostazioni]'));
+await w.goto(U+'/#/archivio'); await w.waitForTimeout(1000);
+ok('PC: Archivio a tabella', (await w.$$('table.tabella tbody tr')).length===(await api(w,'/stampe?limite=1000')).length);
+await w.click('th[data-ord=grammi]'); await w.waitForTimeout(600);
+const grammi=await w.$$eval('table.tabella tbody tr td.num:first-of-type',e=>e.map(x=>parseFloat(x.textContent)));
+ok('PC: ordinamento per grammi', grammi.every((g,i)=>i===0||grammi[i-1]>=g), grammi.join(','));
+await w.click('table.tabella tbody tr'); await w.waitForTimeout(900);
+ok('PC: riga apre la pagina della stampa su due colonne', (await w.$$('.dettaglio-stampa .colonna')).length===2);
+await w.goto(U+'/#/home'); await w.waitForTimeout(900); await w.click('#h-layout'); await w.waitForTimeout(300);
+await w.click('#l-scelte [data-v=telefono]'); await w.click('#dialogo-form button[type=submit]'); await w.waitForTimeout(1000);
+ok('Scelta "Telefono" su PC: layout telefono e barra in basso', (await w.evaluate(()=>document.documentElement.dataset.layout))==='telefono' && !(await w.isVisible('#barra a[data-tab=conti]')));
+ok('La scelta resta dopo il ricaricamento', await w.reload().then(()=>w.waitForTimeout(1000)).then(()=>w.evaluate(()=>document.documentElement.dataset.layout))==='telefono');
+if (w.errori.length) esiti.push('KO   Errori PC: '+w.errori.join(' | '));
+
+for (const p of [m,a,z]) if (p.errori.length) esiti.push('KO   Errori registrati: '+p.errori.join(' | '));
+console.log(esiti.join('\n'));
+console.log(`\n${esiti.filter(x=>x.startsWith('OK')).length} OK, ${esiti.filter(x=>x.startsWith('KO')).length} KO`);
+await b.close(); process.exit(esiti.some(x=>x.startsWith('KO'))?1:0);})();

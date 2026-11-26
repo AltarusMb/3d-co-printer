@@ -1,0 +1,35 @@
+name: "Bug / Difetto"
+description: "Something does not work as expected / Qualcosa non funziona come dovrebbe"
+labels: ["difetto"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: please use SECURITY.md, not a public issue.
+        Problemi di sicurezza: usa SECURITY.md, non una segnalazione pubblica.
+  - type: textarea
+    id: cosa
+    attributes:
+      label: "What happens / Cosa succede"
+      description: "What you did, what you expected, what happened instead / Cosa hai fatto, cosa ti aspettavi, cosa è successo"
+    validations:
+      required: true
+  - type: input
+    id: versione
+    attributes:
+      label: "Version / Versione"
+      description: "Home → Novità, or the image tag / Home → Novità, oppure l'etichetta dell'immagine"
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: dove
+    attributes:
+      label: "Device and browser / Dispositivo e browser"
+      placeholder: "Android, Chrome · Windows, Edge · iPhone, Safari…"
+  - type: textarea
+    id: registro
+    attributes:
+      label: "Container log, if useful / Registro del container, se utile"
+      description: "docker compose logs --tail 50 (remove names and addresses / togli nomi e indirizzi)"
+      render: text

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Security problem / Problema di sicurezza"
+    url: https://github.com/AltarusMb/3d-co-printer/security/advisories/new
+    about: "Report it privately / Segnalalo in privato"
