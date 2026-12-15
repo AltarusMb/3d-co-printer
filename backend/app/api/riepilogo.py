@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import Depends
 
 from ..comune import SOGLIA_QUASI_FINITA
-from ..servizi import carica_dati, carica_regole, movimenti_storici
+from ..servizi import carica_dati, carica_regole, saldi_correnti
 
 
 def monta(app, nucleo) -> None:
@@ -17,7 +17,7 @@ def monta(app, nucleo) -> None:
     @app.get("/api/riepilogo")
     def riepilogo(u=Depends(utente), c=Depends(db)):
         regole, dati = carica_regole(c), carica_dati(c)
-        s = saldi(movimenti_storici(c, dati), regole.persone)
+        s, _ = saldi_correnti(c, dati, regole.persone)
         b = dati.bobine_per_id()
         # le più recenti come nell'Archivio: giorno, ora di inizio, poi momento di registrazione
         # (ordinare solo per giorno lasciava fuori le stampe nuove di un giorno con già 5 stampe)

@@ -433,6 +433,45 @@ await vai(m,'impostazioni'); await m.tap(`[data-posto-togli="${rullo}"]`); await
 ok("Bruno: toglie la posizione vuota", await salva(m) && !(await api(m,'/posizioni')).slot.some(p=>p.id===rullo), m.errori.join(' | '));
 await vai(z,'impostazioni'); ok("Anna (amministratrice): vede la sezione Posizioni", !!(await z.$('#i-posti')));
 
+// ===== 1.1.0: come pagarmi, Paga, chiusura dei conti, Excel, resoconto del mese, "Stampata ✓" =====
+{
+const pagine={Anna:z,Bruno:m,Carla:a};
+const rivai=async(p,h)=>{ await vai(p,'home'); await vai(p,h); };   // stesso indirizzo: il browser non ridisegna
+const cancella=(pg,path)=>pg.evaluate(async(x)=>(await fetch('/api'+x,{method:'DELETE'})).status,path);
+await rivai(m,'impostazioni'); await m.fill('#i-come-pagarmi','IBAN IT00 PROVA'); await m.tap('#f-come-pagarmi button[type=submit]'); await m.waitForTimeout(1000);
+ok('Bruno: salva "Come pagarmi"', (await api(m,'/persone')).find(p=>p.nome==='Bruno').come_pagarmi==='IBAN IT00 PROVA', m.errori.join(' | '));
+await rivai(a,'conti'); await a.evaluate(async()=>dialogoPaga('Bruno','1.50')); await a.waitForTimeout(400);
+const testoPaga=await a.textContent('#dialogo-form');
+ok('Paga: mostra come pagare Bruno e la causale', testoPaga.includes('IBAN IT00 PROVA') && testoPaga.includes('pareggio del'), testoPaga.slice(0,200));
+const primaPag=(await api(a,'/pagamenti')).length;
+ok('Carla: "Ho pagato" dal pulsante Paga', await salva(a) && (await api(a,'/pagamenti')).length===primaPag+1, a.errori.join(' | '));
+for (const pg of (await api(a,'/pagamenti')).filter(x=>!x.confermato&&!x.annullato)) await cancella(pagine[pg.da],'/pagamenti/'+pg.id);
+// chiusura dei conti (Anna, amministratrice), stampa bloccata, riapertura
+await rivai(z,'conti'); await z.tap('#c-chiudi'); await z.waitForTimeout(400);
+ok('Anna: chiude i conti', await salva(z) && !!(await api(z,'/chiusure')).attiva, z.errori.join(' | '));
+await rivai(a,'conti'); ok('Conti: "Conti chiusi al" e il riporto', (await a.textContent('#c-chiusura')).includes('Conti chiusi al'));
+a.atteso=(r)=>r.status()===409;
+const bloccata=await posta(a,'/stampe',{consumi:[{bobina_id:(await api(a,'/bobine')).bobine.find(b=>b.stato==='attivo').id,grammi:'5'}],ore:'1'});
+ok('Una stampa di oggi dentro i conti chiusi è rifiutata', bloccata.stato===409 && (bloccata.dati.detail||'').includes('Conti chiusi'), JSON.stringify(bloccata));
+await a.waitForTimeout(400); a.atteso=null; a.attesi=[];
+await rivai(z,'conti'); await z.tap('#c-riapri'); await z.waitForTimeout(400);
+ok('Anna: riapre la chiusura', await salva(z) && !(await api(z,'/chiusure')).attiva, z.errori.join(' | '));
+// Excel e resoconto del mese
+await rivai(a,'conti');
+const [scarico]=await Promise.all([a.waitForEvent('download',{timeout:15000}), a.tap('#c-excel')]);
+ok('Carla: scarica l\'Excel dei conti', scarico.suggestedFilename().endsWith('.xlsx'), scarico.suggestedFilename());
+await rivai(a,'conti'); await a.tap('#c-resoconto'); await a.waitForTimeout(1500);
+ok('Resoconto del mese: saldi, stampe ed estratto', (await a.isVisible('.resoconto h1')) && (await a.$$('.resoconto .tabella-resoconto')).length>=2 && (await a.isVisible('#rs-stampa')), a.errori.join(' | '));
+// "Stampata ✓": Registra si apre già compilata dalla prenotazione
+const bob=(await api(a,'/bobine')).bobine.find(b=>b.stato==='attivo');
+const pass2=await posta(a,'/prenotazioni',{inizio:giorniFa(5,'10:00'),fine:giorniFa(5,'11:30'),descrizione:'Da prenotazione',materiali:[{bobina_id:bob.id,grammi:'25'}]});
+await rivai(a,'home'); await a.tap(`[data-registra-pren="${pass2.dati.id}"]`); await a.waitForTimeout(1500);
+const comp=await a.evaluate(()=>({d:$('#r-desc').value,data:$('#r-data').value,o:$('#r-ore').value,mi:$('#r-min').value,g:$('[data-campo=grammi]').value,b:$('[data-campo=bobina_id]').value}));
+ok('"Stampata ✓": Registra già compilata dalla prenotazione', comp.d==='Da prenotazione' && comp.data===giorniFa(5,'').slice(0,10) && comp.o==='1' && comp.mi==='30' && comp.g==='25' && comp.b===bob.id, JSON.stringify(comp));
+await a.tap('#r-salva'); await a.waitForTimeout(1500);
+ok('Carla: salva la stampa e l\'avviso sparisce', (await api(a,'/riepilogo')).da_registrare.length===0 && (await api(a,'/stampe')).some(s=>s.descrizione==='Da prenotazione'), a.errori.join(' | '));
+}
+
 // ===== 0.8.1: layout PC su schermo largo, e scelta Telefono/PC =====
 const ctxPc=await b.newContext({viewport:{width:1440,height:900},locale:'it-IT'}); const w=await ctxPc.newPage(); w.errori=[];
 w.on('pageerror',e=>w.errori.push(e.message));
@@ -446,6 +485,10 @@ const grammi=await w.$$eval('table.tabella tbody tr td.num:first-of-type',e=>e.m
 ok('PC: ordinamento per grammi', grammi.every((g,i)=>i===0||grammi[i-1]>=g), grammi.join(','));
 await w.click('table.tabella tbody tr'); await w.waitForTimeout(900);
 ok('PC: riga apre la pagina della stampa su due colonne', (await w.$$('.dettaglio-stampa .colonna')).length===2);
+// 1.1.1: la stampa in PDF dal PC non deve ridisegnare la pagina (il foglio è stretto come un telefono)
+await w.goto(U+'/#/resoconto'); await w.waitForTimeout(1500);
+const pdf=await w.pdf({format:'A4'});
+ok('PC: il resoconto si stampa in PDF senza ridisegnare la pagina', pdf.length>20000 && !!(await w.$('.resoconto h1')) && (await w.evaluate(()=>document.documentElement.dataset.layout))==='pc', `${pdf.length} byte`);
 await w.goto(U+'/#/home'); await w.waitForTimeout(900); await w.click('#h-layout'); await w.waitForTimeout(300);
 await w.click('#l-scelte [data-v=telefono]'); await w.click('#dialogo-form button[type=submit]'); await w.waitForTimeout(1000);
 ok('Scelta "Telefono" su PC: layout telefono e barra in basso', (await w.evaluate(()=>document.documentElement.dataset.layout))==='telefono' && !(await w.isVisible('#barra a[data-tab=conti]')));

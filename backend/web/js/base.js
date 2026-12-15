@@ -127,7 +127,12 @@ function scegliLayout(pref) {
   applicaLayout();
   if (io) vai();
 }
-largo.addEventListener("change", () => { if (applicaLayout() && io) vai(); });
+// Durante la stampa la pagina si restringe al foglio: non è un telefono, e ridisegnare ora svuoterebbe il PDF (1.1.1)
+const inStampa = window.matchMedia("print");
+let stampando = false;
+window.addEventListener("beforeprint", () => { stampando = true; });
+window.addEventListener("afterprint", () => { stampando = false; applicaLayout(); });
+largo.addEventListener("change", () => { if (stampando || inStampa.matches) return; if (applicaLayout() && io) vai(); });
 applicaLayout();
 function dialogoLayout() {
   let scelta = leggiLayout();

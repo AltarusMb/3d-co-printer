@@ -134,10 +134,12 @@ def _ore_per_persona(dati: Dati, regole: Regole, dal, al) -> dict:
 
 
 def movimenti(dati: Dati, regole: Regole, dal: date | None = None,
-              al: date | None = None) -> list:
+              al: date | None = None, ore_dal: date | None = None) -> list:
     """Tutti i debiti nati nel periodo [dal, al] (estremi inclusi; None = senza limite).
 
     Saldo progressivo = nessun periodo. Chiusura mensile = dal/al sul mese.
+    `ore_dal`: le spese "in base all'uso" si dividono con le ore stampate da quel giorno in poi
+    (dopo una chiusura del pareggio: le ore dalla chiusura); None = tutto lo storico.
     """
     dati.verifica(regole)
     bobine = dati.bobine_per_id()
@@ -200,7 +202,7 @@ def movimenti(dati: Dati, regole: Regole, dal: date | None = None,
                            "corrente", f"forfait-{a}-{m:02d}")
 
     # 4. Spese comuni
-    ore = _ore_per_persona(dati, regole, None, None)   # l'uso si misura su tutto lo storico
+    ore = _ore_per_persona(dati, regole, ore_dal, None)   # l'uso: tutto lo storico, o dall'ultima chiusura
     for sp in dati.spese:
         if not _nel_periodo(sp.data, dal, al):
             continue

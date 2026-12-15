@@ -37,7 +37,7 @@ async function home() {
         <div class="riga" style="flex-wrap:wrap"><span class="barretta" style="background:${coloreDi(p.chi)}"></span>
           <div class="flex1"><div style="font-weight:600;font-size:14px">${esc(p.descrizione || "Stampa")}</div>
             <div class="minimo tenue">${fmtData(p.inizio)} ${fmtOra(p.inizio)} → ${p.inizio.slice(0, 10) === p.fine.slice(0, 10) ? "" : fmtData(p.fine) + " "}${fmtOra(p.fine)}${p.bozza_id ? " · c'è la bozza" : ""}</div></div>
-          <button type="button" class="primario" data-registra-pren="${esc(p.id)}">Registra</button><button type="button" data-non-stampata="${esc(p.id)}">Non stampata</button></div>`).join("")}</div>
+          <button type="button" class="primario" data-registra-pren="${esc(p.id)}">Stampata ✓</button><button type="button" data-non-stampata="${esc(p.id)}">Non stampata</button></div>`).join("")}</div>
     </section>` : ""}
     <section class="cruscotto" id="h-numeri"><div class="riga tra"><h2>La stampante in numeri</h2></div><p class="minimo tenue">Caricamento…</p></section>
     <div class="colonne">
@@ -95,7 +95,7 @@ async function home() {
     const bz = e.target.closest("[data-bozza]")?.dataset.bozza; if (bz) return apriBozza(bz);
     const sa = e.target.closest("[data-apri-stampa]")?.dataset.apriStampa; if (sa) { location.hash = `#/stampa/${encodeURIComponent(sa)}`; return; }
     const rp = e.target.closest("[data-registra-pren]")?.dataset.registraPren;
-    if (rp) { const p = d.da_registrare.find((x) => x.id === rp); if (p?.bozza_id) return apriBozza(p.bozza_id); location.hash = "#/registra"; return; }
+    if (rp) { const p = d.da_registrare.find((x) => x.id === rp); if (p?.bozza_id) return apriBozza(p.bozza_id); apriDaPrenotazione(p); return; }
     const ns = e.target.closest("[data-non-stampata]")?.dataset.nonStampata;
     if (ns) { api("POST", `/prenotazioni/${encodeURIComponent(ns)}/non-stampata`).then(() => { avviso("Segnata come non stampata"); home(); }).catch((err) => avviso(err.message, true)); return; }
     gestisciPrenotazione(e, [...d.prossime_prenotazioni, ...d.da_preparare], home);

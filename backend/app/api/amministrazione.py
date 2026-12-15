@@ -123,6 +123,7 @@ def monta(app, nucleo) -> None:
             valori.pop("consumo_kw", None)
         if "ospite" in valori:
             controlla_socio(c, valori["ospite"])
+        nucleo.richiedi_aperto(c, dati.valide_dal or date.today(), "regole che valgono da quel giorno")
         try:
             r = salva_regole(c, valori, dati.valide_dal, u["nome"], consumo)
         except ValueError as e:

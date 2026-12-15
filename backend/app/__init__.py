@@ -8,4 +8,4 @@ _MOTORE = os.environ.get("STAMPANTE_MOTORE",
 if os.path.isdir(_MOTORE) and _MOTORE not in sys.path:
     sys.path.insert(0, os.path.abspath(_MOTORE))
 
-__version__ = "1.0.0"
+__version__ = "1.1.2"

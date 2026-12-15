@@ -47,7 +47,7 @@ SLOT = ("AMS 1", "AMS 2", "AMS 3", "AMS 4", "SUPPORTO")
 # 0.11.0: le posizioni si configurano (tabella `posti`); un database nuovo parte da questi nomi, cambiabili.
 # La vecchia tabella `posizioni` (con i 5 SLOT fissi da un vincolo CHECK) resta per il ritorno alla 0.10.2.
 POSTI_PREDEFINITI = ("Slot 1", "Slot 2", "Slot 3", "Slot 4", "Esterno")
-VERSIONE_SCHEMA = 10
+VERSIONE_SCHEMA = 11
 
 # 0.6 — Magazzino: inventario spool, associazioni bobina↔spool, posizioni fisiche.
 # I vincoli più importanti stanno nel database, non solo nell'interfaccia.
@@ -303,6 +303,19 @@ CREATE TABLE posti(
 """
 
 
+# 1.1.0 — chiusura del pareggio (punto fermo con i saldi di quel giorno) e "come pagarmi" di ogni socio.
+MIGRAZIONE_11 = """
+CREATE TABLE chiusure(
+  id TEXT PRIMARY KEY,
+  fino_al TEXT NOT NULL,
+  creata TEXT NOT NULL,
+  chi TEXT NOT NULL,
+  saldi TEXT NOT NULL,
+  riaperta TEXT, riaperta_da TEXT);
+ALTER TABLE persone ADD COLUMN come_pagarmi TEXT;
+"""
+
+
 def _migrazione_10(conn: sqlite3.Connection, nuovo: bool) -> None:
     """Copia i cinque slot di oggi nella tabella nuova, con le bobine che contengono. Un database appena creato
     prende i nomi generici; uno che esisteva già tiene i suoi (AMS 1–4, SUPPORTO)."""
@@ -362,6 +375,8 @@ def migra(conn: sqlite3.Connection, path: str) -> None:
             _esegui(conn, MIGRAZIONE_9)
         if versione < 10:
             _migrazione_10(conn, nuovo=versione == 0 and not conn.execute("SELECT 1 FROM bobine LIMIT 1").fetchone())
+        if versione < 11:
+            _esegui(conn, MIGRAZIONE_11)
         conn.execute(f"PRAGMA user_version = {VERSIONE_SCHEMA}")
         conn.execute("COMMIT")
     except Exception:

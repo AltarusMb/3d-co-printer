@@ -114,6 +114,10 @@ async function impostazioni() {
       <div class="lista"><div class="riga"><span class="avatar" style="background:${coloreDi(io.nome)};box-shadow:none">${iniziali(io.nome)}</span>
         <div class="flex1"><b>${esc(io.nome)}</b><div class="minimo tenue">${io.admin ? "Amministratore" : "Socio"}</div></div></div>
         <div class="riga tra"><label class="piccolo" for="b-mio-colore" style="margin:0">Il tuo colore</label><input type="color" id="b-mio-colore" value="${coloreDi(io.nome)}"></div></div>
+      <form class="carta pila" id="f-come-pagarmi" style="margin-top:10px">
+        <div class="campo"><label for="i-come-pagarmi">Come pagarmi</label><input id="i-come-pagarmi" name="come_pagarmi" maxlength="200" placeholder="Es. IBAN IT60…, paypal.me/nome, Satispay 333…" value="${esc((persone.find((p) => p.nome === io.nome) || {}).come_pagarmi || "")}"></div>
+        <p class="minimo tenue">Lo vedono gli altri soci quando devono pagarti (Conti → Per pareggiare → Paga). Lascia vuoto per toglierlo.</p>
+        <button type="submit">Salva</button></form>
       <div class="riga" style="gap:10px;margin-top:10px"><button type="button" id="b-pw">Cambia password</button><button type="button" id="b-esci">Esci</button></div>
       ${sezioneDispositivi(sessioni)}
     </section>
@@ -160,6 +164,11 @@ async function impostazioni() {
     const oid = e.target.closest("[data-togli-orario]")?.dataset.togliOrario;
     if (oid) return dialogo("Togliere la fascia?", "", async () => { await api("DELETE", `/orari-vietati/${oid}`); avviso("Fascia tolta"); impostazioni(); }, "Togli");
     if (gestisciSoci(e) || gestisciDispositivi(e) || gestisciPosti(e, pos)) return;
+  };
+  $("#f-come-pagarmi").onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api("PUT", `/persone/${encodeURIComponent(io.nome)}`, { come_pagarmi: new FormData(e.target).get("come_pagarmi") || "" }); persone = await api("GET", "/persone"); avviso("Salvato"); }
+    catch (err) { avviso(err.message, true); }
   };
   $("#b-mio-colore").onchange = async (e) => {
     try { await api("PUT", `/persone/${encodeURIComponent(io.nome)}`, { colore: e.target.value }); avviso("Colore cambiato"); impostazioni(); }

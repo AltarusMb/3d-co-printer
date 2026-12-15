@@ -5,7 +5,7 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal
 
-from conti_stampante import Bobina, Dati, Pagamento, Regole, Spesa, Stampa, movimenti
+from conti_stampante import Bobina, Dati, Pagamento, Regole, Spesa, Stampa, euro, movimenti, saldi
 
 CAMPI_REGOLE = ("ospite", "consumo_kw", "prezzo_kwh", "corrente", "forfait_mensile",
                 "bobine_comuni", "soglia_pareggio", "ripartizione_spese")
@@ -129,7 +129,8 @@ def salva_regole(conn, valori: dict, dal: date | None = None, chi: str = "", con
     return regole
 
 
-def movimenti_storici(conn, dati: Dati, dal: date | None = None, al: date | None = None) -> list:
+def movimenti_storici(conn, dati: Dati, dal: date | None = None, al: date | None = None,
+                      ore_dal: date | None = None) -> list:
     """Movimenti calcolati periodo per periodo, ognuno con le sue regole."""
     storico = storico_regole(conn)
     out = []
@@ -142,8 +143,41 @@ def movimenti_storici(conn, dati: Dati, dal: date | None = None, al: date | None
             fine = al
         if inizio and fine and inizio > fine:
             continue
-        out.extend(movimenti(dati, regole_con(conn, voce["valori"]), inizio, fine))
+        out.extend(movimenti(dati, regole_con(conn, voce["valori"]), inizio, fine, ore_dal))
     return out
+
+
+# --- chiusura del pareggio (1.1.0): un punto fermo con data; i conti di prima non cambiano più ---
+
+def chiusura_attiva(conn) -> dict | None:
+    """L'ultima chiusura non riaperta: {"id", "fino_al" (date), "saldi" {nome: Decimal}, "chi", "creata"}."""
+    r = conn.execute("SELECT * FROM chiusure WHERE riaperta IS NULL ORDER BY fino_al DESC, creata DESC LIMIT 1").fetchone()
+    if not r:
+        return None
+    return {"id": r["id"], "fino_al": date.fromisoformat(r["fino_al"]), "chi": r["chi"], "creata": r["creata"],
+            "saldi": {k: Decimal(v) for k, v in json.loads(r["saldi"]).items()}}
+
+
+def movimenti_aperti(conn, dati: Dati, al: date | None = None) -> tuple:
+    """(movimenti dopo l'ultima chiusura, riporto dei saldi alla chiusura, chiusura o None)."""
+    ch = chiusura_attiva(conn)
+    if not ch:
+        return movimenti_storici(conn, dati, None, al), {}, None
+    dopo = ch["fino_al"] + timedelta(days=1)
+    return movimenti_storici(conn, dati, dopo, al, ore_dal=dopo), ch["saldi"], ch
+
+
+def saldi_correnti(conn, dati: Dati, persone) -> tuple:
+    """Saldi di oggi: riporto dell'ultima chiusura + movimenti dopo. Restituisce (saldi, chiusura o None)."""
+    mov, riporto, ch = movimenti_aperti(conn, dati)
+    tutti = list(dict.fromkeys(list(persone) + list(riporto)))
+    s = saldi(mov, tutti)
+    return {p: euro(s.get(p, Decimal(0)) + riporto.get(p, Decimal(0))) for p in tutti}, ch
+
+
+def conti_chiusi_al(conn) -> date | None:
+    ch = chiusura_attiva(conn)
+    return ch["fino_al"] if ch else None
 
 
 def carica_dati(conn) -> Dati:

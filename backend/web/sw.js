@@ -1,6 +1,6 @@
 // Service worker minimo: rende l'app installabile e apribile anche con rete lenta.
 // Le API (/api/...) vanno sempre in rete: i conti non si leggono mai dalla cache.
-const CACHE = "stampante3d-v27";
+const CACHE = "stampante3d-v30";
 const SHELL = ["/", "/manifest.webmanifest", "/icone/icona-192.png", "/font/inter-latin-400-normal.woff2", "/font/space-grotesk-latin-700-normal.woff2"];
 
 self.addEventListener("install", (e) => {

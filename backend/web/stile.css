@@ -396,3 +396,24 @@ html[data-layout="pc"] .riquadro b { font-size: 30px; }
 /* 0.10.0: anteprima della copertina in Impostazioni → Aspetto (la sceglie l'amministratore) */
 .anteprima-copertina { height: 132px; border-radius: 12px; overflow: hidden; background: var(--flangia) center 30% / cover no-repeat;
   display: flex; align-items: center; justify-content: center; color: #F3E3CF; margin-top: 6px; }
+
+/* 1.1.0 — Paga, resoconto del mese, stampa */
+.copiabile { background: var(--vuoto); border-radius: 8px; padding: 8px 10px; font-size: 13px; word-break: break-all; }
+.resoconto section { margin-top: 18px; }
+.tabella-resoconto { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabella-resoconto th, .tabella-resoconto td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--linea); }
+.tabella-resoconto .num { text-align: right; white-space: nowrap; }
+.tabella-resoconto .totale td { font-weight: 700; }
+.evento-resoconto { padding: 6px 0; border-bottom: 1px solid var(--linea); break-inside: avoid; }
+@media print {
+  @page { margin: 14mm 12mm; }
+  #barra, #note-sv, #note-sv-btn, .no-stampa, #avviso { display: none !important; }
+  html, body, #app, #vista { background: #fff !important; color: #000 !important; }
+  body.senza-barra, body { padding: 0 !important; margin: 0 !important; }
+  #app { display: block !important; padding: 0 !important; margin: 0 !important; }
+  #vista { display: block !important; max-width: none !important; padding: 0 !important; margin: 0 !important; animation: none !important; opacity: 1 !important; }
+  .resoconto h1 { font-size: 20pt; }
+  .resoconto, .resoconto * { color: #000 !important; }
+  .resoconto h2 { break-after: avoid; }
+  .tabella-resoconto tr { break-inside: avoid; }
+}

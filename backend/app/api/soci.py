@@ -100,6 +100,7 @@ def monta(app, nucleo) -> None:
         oggi = date.today().isoformat()
         ora = datetime.now().isoformat()
         return [{"nome": r["nome"], "colore": r["colore"], "admin": r["admin"], "registrato": bool(r["pw_hash"]),
+                 "come_pagarmi": r["come_pagarmi"],
                  "dal": r["dal"], "al": r["al"], "attivo": (r["dal"] is None or r["dal"] <= oggi) and (r["al"] is None or r["al"] >= oggi),
                  "uscito": r["al"] is not None and r["al"] < oggi,
                  "invito": (r["invito"] if u["admin"] and not r["pw_hash"] and r["invito"] and (r["invito_scade"] or "") > ora else None),
@@ -121,14 +122,20 @@ def monta(app, nucleo) -> None:
 
     @app.put("/api/persone/{nome}")
     def modifica_persona(nome: str, dati: PersonaModificaIn, u=Depends(utente), c=Depends(db)):
-        """Il colore lo cambia anche l'interessato; il ruolo di amministratore solo un amministratore."""
+        """Colore e "come pagarmi" li cambia anche l'interessato; il ruolo di amministratore solo un amministratore."""
         r = _persona(c, nome)
         if nome != u["nome"] or dati.admin is not None:
             _solo_admin(u)
+        if dati.come_pagarmi is not None and nome != u["nome"]:
+            raise HTTPException(403, "Come ricevere i soldi lo scrive solo l'interessato")
         prima, dopo = {}, {}
         if dati.colore is not None and dati.colore != r["colore"]:
             prima["colore"], dopo["colore"] = r["colore"], dati.colore
             c.execute("UPDATE persone SET colore = ? WHERE nome = ?", (dati.colore, nome))
+        if dati.come_pagarmi is not None and (dati.come_pagarmi.strip() or None) != r["come_pagarmi"]:
+            nuovo = dati.come_pagarmi.strip() or None
+            prima["come_pagarmi"], dopo["come_pagarmi"] = r["come_pagarmi"], nuovo
+            c.execute("UPDATE persone SET come_pagarmi = ? WHERE nome = ?", (nuovo, nome))
         if dati.admin is not None and int(dati.admin) != r["admin"]:
             if not dati.admin and not c.execute("SELECT 1 FROM persone WHERE admin = 1 AND nome != ? AND (al IS NULL OR al >= ?)",
                                                 (nome, date.today().isoformat())).fetchone():

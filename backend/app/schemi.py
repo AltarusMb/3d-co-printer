@@ -139,6 +139,12 @@ class PersonaIn(BaseModel):
 class PersonaModificaIn(BaseModel):
     colore: str | None = Field(default=None, pattern=HEX)
     admin: bool | None = None
+    come_pagarmi: str | None = Field(default=None, max_length=200)    # IBAN, PayPal.me, Satispay… ("" = togli)
+
+
+class ChiusuraIn(BaseModel):
+    """Chiusura del pareggio (1.1.0): i conti fino a quel giorno (compreso) non cambiano più."""
+    fino_al: date | None = None              # default oggi
 
 
 class UscitaIn(BaseModel):

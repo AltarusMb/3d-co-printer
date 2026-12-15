@@ -4,7 +4,7 @@
 
 // ---------- navigazione ----------
 
-const VISTE = { home, registra, conti, bobine, magazzino: bobine, archivio, stampa, prenota, novita, impostazioni, statistiche };
+const VISTE = { home, registra, conti, resoconto, bobine, magazzino: bobine, archivio, stampa, prenota, novita, impostazioni, statistiche };
 
 async function vai() {
   if (!io) {
@@ -15,7 +15,7 @@ async function vai() {
   const f = VISTE[nome] || home;
   boxNote();
   $("#barra").hidden = false; document.body.classList.remove("senza-barra");
-  const tab = nome === "stampa" ? "archivio" : nome;
+  const tab = nome === "stampa" ? "archivio" : nome === "resoconto" ? "conti" : nome;
   $$("#barra a").forEach((a) => a.classList.toggle("attivo", a.dataset.tab === tab));
   vista.innerHTML = '<p class="tenue">Caricamento…</p>';
   vista.onclick = null; vista.onkeydown = null;
@@ -30,7 +30,7 @@ window.addEventListener("hashchange", vai);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // Versione di questo file: se il server è più nuovo, il telefono sta usando una copia vecchia
 // (cache del browser o di Cloudflare) e la si ricarica una volta da zero.
-const VERSIONE_APP = "1.0.0";
+const VERSIONE_APP = "1.1.2";
 async function controllaVersione() {
   const pronto = caricaAspetto();             // insieme alla versione; lo si aspetta prima di disegnare
   try {

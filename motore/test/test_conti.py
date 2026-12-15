@@ -312,3 +312,16 @@ class TestSociCheEntranoEdEscono(unittest.TestCase):
         # con gli stessi soci di allora (prima del 1/12) si pareggia da sola, come sempre
         allora = Stampa("s4", date(2026, 11, 10), "Anna", {"soc": 400}, "1", comune=True)
         self.assertEqual(movimenti(Dati(bobine=[soc], stampe=[allora]), self.regole()), [])
+
+
+class TestOreDallaChiusura(unittest.TestCase):
+    def test_spese_in_base_all_uso_con_le_ore_da_un_giorno(self):
+        b = bobine_base()
+        stampe = [Stampa("s1", date(2026, 11, 2), "Anna", {"petg": 10}, "6"),
+                  Stampa("s2", date(2026, 11, 20), "Carla", {"petg": 10}, "2")]
+        spese = [Spesa("sp", date(2026, 11, 21), "Bruno", "30", "Ugello", "uso")]
+        d = Dati(bobine=b, stampe=stampe, spese=spese)
+        tutto = {m.debitore: m.importo for m in movimenti(d, regole()) if m.causale == "spesa"}
+        self.assertEqual(tutto, {"Anna": D("22.5"), "Carla": D("7.5")})        # 6 h e 2 h su tutto lo storico
+        dopo = {m.debitore: m.importo for m in movimenti(d, regole(), ore_dal=date(2026, 11, 10)) if m.causale == "spesa"}
+        self.assertEqual(dopo, {"Carla": D("30")})                              # dal 10/11 ha stampato solo Carla

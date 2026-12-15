@@ -6,9 +6,11 @@
 
 // 0.9.1: Conti più chiari. Si mostra meglio quello che il motore calcola già (regole e database invariati).
 const PERCHE_DEBITI = { filamento: "Filamento delle bobine degli altri o di tutti", corrente: "Corrente delle tue stampe, a chi ospita",
-  spesa: "Tua parte delle spese comuni", bobina: "Tua parte delle bobine comuni", pagamento: "Pagamenti che hai ricevuto" };
+  spesa: "Tua parte delle spese comuni", bobina: "Tua parte delle bobine comuni", pagamento: "Pagamenti che hai ricevuto",
+  riporto: "Riporto della chiusura dei conti" };
 const PERCHE_CREDITI = { filamento: "Filamento tuo o di tutti usato dagli altri (tua quota)", corrente: "Corrente delle stampe degli altri (ospiti tu)",
-  spesa: "Spese comuni che hai anticipato: parte degli altri", bobina: "Bobine comuni: parte degli altri", pagamento: "Pagamenti che hai fatto" };
+  spesa: "Spese comuni che hai anticipato: parte degli altri", bobina: "Bobine comuni: parte degli altri", pagamento: "Pagamenti che hai fatto",
+  riporto: "Riporto della chiusura dei conti" };
 const CAUSALE_BREVE = { filamento: "filamento", corrente: "corrente", spesa: "spese comuni", bobina: "bobine comuni", pagamento: "pagamenti" };
 const TIPO_EVENTO = { stampa: "Stampa", spesa: "Spesa", pagamento: "Pagamento", bobina: "Bobina", corrente: "Corrente" };
 const PERIODI_CONTI = { sempre: "Sempre", mese: "Questo mese", scorso: "Mese scorso" };
@@ -34,7 +36,7 @@ function dettaglioTra(d, da, a, importo) {
       bobina: `meno bobine comuni di ${da}`, pagamento: `meno pagamenti fatti da ${da}` }[k] || k);
   return `<div class="pila minimo" style="padding:4px 0 2px">
     ${voci.length ? voci.map(([k, v]) => `<div class="riga tra"><span>${esc(nome(k, v))}</span><span class="importo">${eur(Math.abs(num(v)))}</span></div>`).join("") : '<span class="tenue">Nessun movimento diretto tra voi due.</span>'}
-    ${Math.abs(somma - num(importo)) > 0.05 ? `<p class="tenue">Tra ${esc(da)} e ${esc(a)} direttamente: ${eur(somma)}. Il resto (${eur(num(importo) - somma)}) arriva dai conti con l'altro socio: il pareggio usa il minor numero di pagamenti.</p>`
+    ${Math.abs(somma - num(importo)) > 0.05 ? `<p class="tenue">Tra ${esc(da)} e ${esc(a)} direttamente: ${eur(somma)}. Il resto (${eur(num(importo) - somma)}) arriva dai conti con l'altro socio${d.chiusura ? " o dal riporto della chiusura" : ""}: il pareggio usa il minor numero di pagamenti.</p>`
       : Math.abs(somma - num(importo)) >= 0.005 ? `<p class="tenue">Le voci sommano ${eur(somma)}: la differenza di ${eur(Math.abs(num(importo) - somma))} è un arrotondamento al centesimo.</p>` : ""}</div>`;
 }
 
@@ -95,7 +97,7 @@ async function conti() {
     </div>
     <section><h2>Per pareggiare</h2><div class="lista">${d.pareggio.length ? d.pareggio.map((p) => `
       <details class="pareggio"><summary class="riga"><div class="flex1"><b>${esc(p.da)} → ${esc(p.a)}</b><div class="minimo tenue">Tocca per il perché</div></div><span class="importo">${eur(p.importo)}</span>
-      ${p.da === io.nome ? `<button type="button" class="primario" data-paga="${esc(p.a)}" data-imp="${esc(p.importo)}">Ho pagato</button>`
+      ${p.da === io.nome ? `<button type="button" class="primario" data-paga="${esc(p.a)}" data-imp="${esc(p.importo)}">Paga</button>`
         : p.a === io.nome ? `<button type="button" data-ricevuto="${esc(p.da)}" data-imp="${esc(p.importo)}">Ho ricevuto</button>` : ""}</summary>
       ${dettaglioTra(d, p.da, p.a, p.importo)}</details>`).join("")
       : '<div class="vuoto">Tutti in pari.</div>'}</div></section>
@@ -103,7 +105,15 @@ async function conti() {
       <div class="riga"><div class="flex1"><b>${esc(p.da)} → ${esc(p.a)}</b><div class="minimo tenue">${fmtData(p.data)} · conta quando ${esc(p.a)} conferma</div></div>
       <span class="importo">${eur(p.importo)}</span>
       ${p.a === io.nome ? `<button type="button" class="primario" data-conferma="${esc(p.id)}">Conferma</button>` : p.da === io.nome ? `<button type="button" data-annulla="${esc(p.id)}">Annulla</button>` : ""}</div>`).join("")}</div></section>` : ""}
+    ${d.chiusura || io.admin ? `<section id="c-chiusura"><h2>Chiusura dei conti</h2><div class="carta pila">
+      ${d.chiusura ? `<p class="piccolo"><b>Conti chiusi al ${fmtData(d.chiusura.fino_al)}</b> (da ${esc(d.chiusura.chi)}). Quello che è successo prima non cambia più: i saldi di allora entrano qui come riporto.</p>
+        <div class="minimo tenue">Riporto: ${Object.entries(d.chiusura.riporto).map(([p, v]) => `${esc(p)} ${eurSegno(v)}`).join(" · ")}</div>` : '<p class="piccolo">I conti non sono mai stati chiusi: ogni correzione di una stampa o di una spesa vecchia cambia ancora i saldi.</p>'}
+      ${io.admin ? `<div class="riga" style="gap:8px;flex-wrap:wrap"><button type="button" id="c-chiudi">Chiudi i conti…</button>${d.chiusura ? `<button type="button" id="c-riapri" data-id="${esc(d.chiusura.id)}">Riapri l'ultima chiusura</button>` : ""}</div>
+        <p class="minimo tenue">Di solito si chiude dopo aver pareggiato: da quel giorno le spese "in base all'uso" si dividono con le ore stampate dopo la chiusura.</p>` : ""}
+    </div></section>` : ""}
     </div><div>
+    <div class="riga" style="gap:8px;flex-wrap:wrap;margin-bottom:14px" id="c-documenti">
+      <button type="button" id="c-excel">Scarica Excel</button><button type="button" id="c-resoconto">Resoconto del mese</button></div>
     <div class="scelte periodo" id="c-periodo" style="grid-template-columns:repeat(3,minmax(0,1fr))">${Object.entries(PERIODI_CONTI).map(([k, t]) => `<button type="button" class="scelta" data-v="${k}" aria-pressed="${k === periodoConti}">${t}</button>`).join("")}</div>
     ${int ? `<p class="minimo tenue" style="margin-top:-12px">Riepilogo ed estratto dal ${fmtData(int.dal)} al ${fmtData(int.al)}. Il tuo conto e il pareggio restano quelli di sempre.</p>` : ""}
     <section><h2>Chi spende e come</h2>
@@ -128,7 +138,8 @@ async function conti() {
           <div class="riga tra"><span class="piccolo"><span class="etichetta tipo-${e.tipo}">${TIPO_EVENTO[e.tipo]}</span> <b>${esc(e.tipo === "pagamento" ? "Pagamento" : e.titolo)}</b></span><span class="minimo tenue nowrap">${fmtData(e.data)}</span></div>
           <div class="minimo tenue">${sottotitoloEvento(e)}</div>
           ${e.tipo === "pagamento" ? "" : righeEvento(e)}</div>`).join("") || '<div class="vuoto">Nessun movimento.</div>'}</div>
-      ${estratto.length > quantiEstratto ? `<button type="button" id="e-altri" style="margin-top:8px">Mostra altri ${Math.min(25, estratto.length - quantiEstratto)}</button>` : ""}</section>
+      ${estratto.length > quantiEstratto ? `<button type="button" id="e-altri" style="margin-top:8px">Mostra altri ${Math.min(25, estratto.length - quantiEstratto)}</button>` : ""}
+      ${d.chiusura && !int ? `<p class="minimo tenue" style="margin-top:6px">Prima del ${fmtData(d.chiusura.fino_al)} compreso: conti chiusi, nel riporto.</p>` : ""}</section>
     ${pagFatti.length ? `<section><div class="riga tra"><h2>Pagamenti</h2><span class="minimo tenue">${pagFatti.filter((p) => !p.annullato).length} validi</span></div>
       <div class="lista" id="c-pagamenti">${pagFatti.slice(0, 30).map((p) => `
         <div class="riga ${p.annullato ? "annullata" : ""}"><span class="punto" style="background:${coloreDi(p.da)}"></span>
@@ -171,7 +182,12 @@ async function conti() {
     const t = e.target.closest("button"); if (!t) return;
     if (t.closest("summary")) e.preventDefault();          // i pulsanti nella riga del pareggio non aprono il dettaglio
     try {
-      if (t.dataset.paga) dialogoPagamento("dato", t.dataset.paga, t.dataset.imp);
+      if (t.dataset.paga) await dialogoPaga(t.dataset.paga, t.dataset.imp);
+      else if (t.id === "c-excel") location.href = "/api/conti/excel" + q;
+      else if (t.id === "c-resoconto") { meseResoconto = (int ? int.dal : oggi()).slice(0, 7); location.hash = "#/resoconto"; }
+      else if (t.id === "c-chiudi") dialogoChiusura(d);
+      else if (t.id === "c-riapri") dialogo("Riaprire la chiusura?", `<p class="piccolo">I conti tornano a calcolarsi su tutto lo storico e le stampe e le spese di prima del ${fmtData(d.chiusura.fino_al)} si possono di nuovo correggere. Le spese "in base all'uso" tornano a dividersi con tutte le ore.</p>`,
+        async () => { await api("POST", `/chiusure/${encodeURIComponent(t.dataset.id)}/riapri`); avviso("Chiusura riaperta"); conti(); }, "Riapri");
       else if (t.dataset.ricevuto) dialogoPagamento("ricevuto", t.dataset.ricevuto, t.dataset.imp);
       else if (t.dataset.conferma) { await api("POST", `/pagamenti/${encodeURIComponent(t.dataset.conferma)}/conferma`); avviso("Pagamento confermato"); conti(); }
       else if (t.dataset.annulla) { await api("DELETE", `/pagamenti/${encodeURIComponent(t.dataset.annulla)}`); avviso("Pagamento annullato"); conti(); }
@@ -234,6 +250,76 @@ function sezioneAcquisti(acq) {
           <div>${soc.bobine.map((b) => voce(esc(b.nome), eur(b.prezzo), [b.data ? fmtData(b.data) : "", b.stato === "attivo" ? `restano ${eur(b.valore_rimasto)}` : "esaurita"].filter(Boolean).join(" · "))).join("")}</div>
         </div></details>` : ""}</div>` : '<div class="carta vuoto">Nessun acquisto registrato.</div>'}
     <p class="minimo tenue" style="margin-top:6px">${aConsumo ? "Filamenti: ognuno paga quello che usa, a grammi. " : ""}Materiali a uso comune: divisi come indicato nella spesa.</p></section>`;
+}
+
+// Paga (1.1.0): importo, a chi, causale da copiare e come preferisce ricevere i soldi chi riceve
+async function dialogoPaga(altro, importo) {
+  persone = await api("GET", "/persone");          // "come pagarmi" può essere cambiato dopo l'accesso
+  const chi = persone.find((p) => p.nome === altro) || {};
+  const causale = `${aspetto.marchio}: pareggio del ${oggi().split("-").reverse().join("/")}`;
+  dialogo(`Paga ${altro}`, `
+    <div class="campo"><label for="pg-imp">Importo (${esc(aspetto.valuta)})</label><input id="pg-imp" name="importo" type="text" inputmode="decimal" value="${esc(String(num(importo)).replace(".", ","))}" required></div>
+    <div class="campo"><label>Come preferisce ricevere i soldi ${esc(altro)}</label>
+      ${chi.come_pagarmi ? `<div class="riga" style="gap:8px"><code class="flex1 copiabile" id="pg-come">${esc(chi.come_pagarmi)}</code><button type="button" class="chip" data-copia="pg-come">Copia</button></div>`
+        : `<p class="minimo tenue">${esc(altro)} non l'ha ancora scritto (Impostazioni → Il tuo account → Come pagarmi): chiediglielo.</p>`}</div>
+    <div class="campo"><label>Causale</label><div class="riga" style="gap:8px"><code class="flex1 copiabile" id="pg-causale">${esc(causale)}</code><button type="button" class="chip" data-copia="pg-causale">Copia</button></div></div>
+    <p class="minimo tenue">Fai il pagamento con la tua banca o app, poi tocca "Ho pagato": conta quando ${esc(altro)} lo conferma.</p>`,
+    async (fd) => { await api("POST", "/pagamenti", { controparte: altro, importo: decimale(fd.get("importo"), "Importo"), verso: "dato" }); avviso("Pagamento registrato: aspetta la conferma"); conti(); }, "Ho pagato");
+  $("#dialogo-form").onclick = async (e) => {
+    const id = e.target.closest("[data-copia]")?.dataset.copia; if (!id) return;
+    try { await navigator.clipboard.writeText($("#" + id).textContent); avviso("Copiato"); }
+    catch { avviso("Selezionalo e copialo a mano", true); }
+  };
+}
+
+function dialogoChiusura(d) {
+  dialogo("Chiudi i conti", `
+    <p class="piccolo">I saldi di quel giorno diventano un punto fermo: stampe, spese e pagamenti con quella data o prima non si cambiano più (note, voto e foto sì). Si può riaprire.</p>
+    <div class="campo"><label for="ch-fino">Conti chiusi fino al (compreso)</label><input id="ch-fino" name="fino_al" type="date" value="${oggi()}" max="${oggi()}" required></div>
+    <div class="lista">${Object.entries(d.saldi).map(([p, v]) => `<div class="riga tra piccolo"><span>${esc(p)}</span><span class="importo">${eurSegno(v)}</span></div>`).join("")}</div>
+    <p class="minimo tenue">Sono i saldi di oggi: con una data precedente l'app usa quelli di quel giorno. Di solito si chiude dopo aver pareggiato, quando sono tutti vicini a zero.</p>`,
+    async (fd) => { const r = await api("POST", "/chiusure", { fino_al: fd.get("fino_al") }); avviso(`Conti chiusi al ${fmtData(r.fino_al)}`); conti(); }, "Chiudi i conti");
+}
+
+// ---------- Resoconto del mese (1.1.0): pagina da stampare o salvare in PDF dal browser ----------
+let meseResoconto = null;
+
+const dataBreve = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;          // 27/11: non va a capo nelle tabelle
+const dataLunga = (iso) => iso.slice(0, 10).split("-").reverse().join("/");
+
+async function resoconto() {
+  const mese = meseResoconto || oggi().slice(0, 7);
+  const [r, stampe, spese, pagamenti] = await Promise.all([api("GET", `/resoconto?mese=${mese}`), api("GET", "/stampe?limite=1000"), api("GET", "/spese"), api("GET", "/pagamenti")]);
+  const per = await api("GET", `/conti?dal=${r.dal}&al=${r.al}`);
+  const nelMese = (x) => x.data >= r.dal && x.data <= r.al;
+  const st = stampe.filter(nelMese).sort((a, b) => a.data.localeCompare(b.data));
+  const sp = spese.filter((x) => nelMese(x) && !x.annullata);
+  const pg = pagamenti.filter((x) => nelMese(x) && x.confermato && !x.annullato);
+  const totSt = st.reduce((x, s) => x + num(s.costo?.totale_esatto ?? s.costo?.totale), 0);
+  const mesi = []; for (let d = new Date(); mesi.length < 12; d.setMonth(d.getMonth() - 1)) mesi.push(isoLocale(new Date(d.getFullYear(), d.getMonth(), 1)).slice(0, 7));
+  const soci = Object.keys(r.saldi_fine);
+  vista.innerHTML = `
+    <div class="riga tra no-stampa" style="gap:8px;flex-wrap:wrap"><a href="#/conti">← Conti</a>
+      <select id="rs-mese" aria-label="Mese">${mesi.map((m) => `<option value="${m}" ${m === mese ? "selected" : ""}>${fraseMese(m)}</option>`).join("")}</select>
+      <button type="button" class="primario" id="rs-stampa">Stampa o salva PDF</button></div>
+    <article class="resoconto">
+    <h1>${esc(aspetto.marchio)} — ${fraseMese(mese)}</h1>
+    <p class="minimo tenue">Resoconto dal ${dataLunga(r.dal)} al ${dataLunga(r.al)} · creato il ${dataLunga(oggi())} da ${esc(io.nome)}${r.chiusura ? ` · conti chiusi al ${dataLunga(r.chiusura.fino_al)}` : ""}</p>
+    <section><h2>Saldi</h2><table class="tabella-resoconto"><thead><tr><th>Socio</th><th class="num">Inizio mese</th><th class="num">Fine mese</th><th class="num">Differenza</th></tr></thead>
+      <tbody>${soci.map((p) => { const a = num(r.saldi_inizio[p] || 0), b = num(r.saldi_fine[p]); return `<tr><td>${esc(p)}</td><td class="num">${eurSegno(a)}</td><td class="num">${eurSegno(b)}</td><td class="num">${eurSegno(b - a)}</td></tr>`; }).join("")}</tbody></table>
+      <p class="minimo tenue">Positivo = deve ricevere; negativo = deve dare.</p></section>
+    <section><h2>Stampe (${st.length})</h2>${st.length ? `<table class="tabella-resoconto"><thead><tr><th>Data</th><th>Chi</th><th>Stampa</th><th class="num">Grammi</th><th class="num">Costo</th></tr></thead>
+      <tbody>${st.map((s) => `<tr><td class="nowrap">${dataBreve(s.data)}</td><td>${s.comune ? "Tutti" : esc(s.chi)}</td><td>${esc(s.descrizione || "Stampa")}</td><td class="num">${fmtG(Math.round(num(s.grammi)))}</td><td class="num">${s.costo ? eur(s.costo.totale) : "—"}</td></tr>`).join("")}
+      <tr class="totale"><td colspan="4">Totale</td><td class="num">${eur(totSt)}</td></tr></tbody></table>` : '<p class="tenue">Nessuna stampa.</p>'}</section>
+    <section><h2>Spese comuni (${sp.length})</h2>${sp.length ? `<table class="tabella-resoconto"><tbody>${sp.map((x) => `<tr><td class="nowrap">${dataBreve(x.data)}</td><td>${esc(x.descrizione)}</td><td>${esc(x.pagata_da)}</td><td class="num">${eur(x.importo)}</td></tr>`).join("")}</tbody></table>` : '<p class="tenue">Nessuna spesa.</p>'}</section>
+    <section><h2>Pagamenti (${pg.length})</h2>${pg.length ? `<table class="tabella-resoconto"><tbody>${pg.map((x) => `<tr><td class="nowrap">${dataBreve(x.data)}</td><td>${esc(x.da)} → ${esc(x.a)}</td><td class="num">${eur(x.importo)}</td></tr>`).join("")}</tbody></table>` : '<p class="tenue">Nessun pagamento.</p>'}</section>
+    <section><h2>Chi spende e come</h2><table class="tabella-resoconto"><thead><tr><th>Socio</th><th class="num">Di tasca</th><th class="num">Consumato</th></tr></thead>
+      <tbody>${per.riepilogo.map((x) => `<tr><td>${esc(x.nome)}</td><td class="num">${eur(x.di_tasca_totale)}</td><td class="num">${eur(x.consumato_totale)}</td></tr>`).join("")}</tbody></table></section>
+    <section><h2>Estratto conto</h2>${per.estratto.length ? per.estratto.slice().reverse().map((e) => `<div class="evento-resoconto"><div class="riga tra piccolo"><b>${esc(e.tipo === "pagamento" ? "Pagamento" : e.titolo)}</b><span class="tenue nowrap">${dataBreve(e.data)}</span></div>
+      <div class="minimo tenue">${sottotitoloEvento(e)}</div>${e.tipo === "pagamento" ? "" : righeEvento(e)}</div>`).join("") : '<p class="tenue">Nessun movimento.</p>'}</section>
+    </article>`;
+  $("#rs-mese").onchange = (e) => { meseResoconto = e.target.value; resoconto(); };
+  $("#rs-stampa").onclick = () => window.print();
 }
 
 function dialogoPagamento(verso, altro, importo) {

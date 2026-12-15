@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from conti_stampante import costo_stampa, euro, grammi_rimasti, pareggio, saldi, serve_pareggio
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 from fastapi import Depends, HTTPException
@@ -9,8 +10,8 @@ from typing import Literal
 
 from ..comune import eur, nuovo_id
 from ..db import adesso, registra
-from ..schemi import PagamentoIn, SpesaIn
-from ..servizi import carica_dati, carica_regole, movimenti_storici
+from ..schemi import ChiusuraIn, PagamentoIn, SpesaIn
+from ..servizi import carica_dati, carica_regole, chiusura_attiva, movimenti_aperti, movimenti_storici, saldi_correnti, storico_regole
 
 
 def monta(app, nucleo) -> None:
@@ -36,6 +37,57 @@ def monta(app, nucleo) -> None:
             raise HTTPException(409, "La spesa è già annullata")
         return r
 
+    # --- chiusura del pareggio (1.1.0): prima di quel giorno (compreso) i conti non cambiano più ---
+
+    def richiedi_aperto(c, giorno, cosa: str) -> None:
+        ch = chiusura_attiva(c)
+        if ch and giorno is not None and (giorno if isinstance(giorno, date) else date.fromisoformat(str(giorno)[:10])) <= ch["fino_al"]:
+            raise HTTPException(409, f"Conti chiusi al {ch['fino_al']:%d/%m/%Y}: non si possono aggiungere o cambiare {cosa}. "
+                                     "Se serve, l'amministratore riapre la chiusura (Conti).")
+
+    @app.get("/api/chiusure")
+    def elenco_chiusure(u=Depends(utente), c=Depends(db)):
+        att = chiusura_attiva(c)
+        return {"attiva": att and {**att, "fino_al": att["fino_al"].isoformat(), "saldi": {k: str(v) for k, v in att["saldi"].items()}},
+                "pagamenti_da_confermare": c.execute("SELECT count(*) FROM pagamenti WHERE confermato = 0 AND annullato = 0").fetchone()[0],
+                "elenco": [{**{k: r[k] for k in ("id", "fino_al", "creata", "chi", "riaperta", "riaperta_da")}, "saldi": json.loads(r["saldi"])}
+                           for r in c.execute("SELECT * FROM chiusure ORDER BY creata DESC")]}
+
+    @app.post("/api/chiusure", status_code=201)
+    def nuova_chiusura(dati: ChiusuraIn, u=Depends(utente), c=Depends(db)):
+        if not u["admin"]:
+            raise HTTPException(403, "I conti li chiude l'amministratore")
+        fino = dati.fino_al or date.today()
+        if fino > date.today():
+            raise HTTPException(422, "Non si chiudono i conti di giorni che devono ancora venire")
+        att = chiusura_attiva(c)
+        if att and fino <= att["fino_al"]:
+            raise HTTPException(409, f"I conti sono già chiusi al {att['fino_al']:%d/%m/%Y}")
+        n = c.execute("SELECT count(*) FROM pagamenti WHERE confermato = 0 AND annullato = 0").fetchone()[0]
+        if n:
+            raise HTTPException(409, f"Ci sono {n} pagament{'o' if n == 1 else 'i'} da confermare: prima si confermano o si tolgono")
+        regole, dati_ = carica_regole(c), carica_dati(c)
+        mov, riporto, _ = movimenti_aperti(c, dati_, al=fino)
+        tutti = list(dict.fromkeys(list(regole.persone) + list(riporto)))
+        s = saldi(mov, tutti)
+        s = {p: euro(s.get(p, Decimal(0)) + riporto.get(p, Decimal(0))) for p in tutti}
+        cid = nuovo_id("ch")
+        c.execute("INSERT INTO chiusure(id, fino_al, creata, chi, saldi) VALUES (?,?,?,?,?)",
+                  (cid, fino.isoformat(), adesso(), u["nome"], json.dumps({k: str(v) for k, v in s.items()})))
+        registra(c, u["nome"], "conti chiusi", {"id": cid, "fino_al": fino.isoformat(), "saldi": {k: str(v) for k, v in s.items()}})
+        return {"id": cid, "fino_al": fino.isoformat(), "saldi": {k: str(v) for k, v in s.items()}}
+
+    @app.post("/api/chiusure/{cid}/riapri")
+    def riapri_chiusura(cid: str, u=Depends(utente), c=Depends(db)):
+        if not u["admin"]:
+            raise HTTPException(403, "La chiusura la riapre l'amministratore")
+        att = chiusura_attiva(c)
+        if not att or att["id"] != cid:
+            raise HTTPException(409, "Si riapre solo l'ultima chiusura")
+        c.execute("UPDATE chiusure SET riaperta = ?, riaperta_da = ? WHERE id = ?", (adesso(), u["nome"], cid))
+        registra(c, u["nome"], "chiusura riaperta", {"id": cid, "fino_al": att["fino_al"].isoformat()})
+        return {"ok": True}
+
     @app.put("/api/spese/{spid}")
     def modifica_spesa(spid: str, dati: SpesaIn, u=Depends(utente), c=Depends(db)):
         r = _spesa(c, spid, u)
@@ -45,6 +97,9 @@ def monta(app, nucleo) -> None:
             controlla_socio(c, dati.ripartizione, anche_ex=dati.ripartizione == r["ripartizione"])
         dopo = {"data": (dati.data or date.fromisoformat(r["data"])).isoformat(), "pagata_da": chi,
                 "importo": str(dati.importo), "descrizione": dati.descrizione, "ripartizione": dati.ripartizione}
+        conta = lambda x: (x["data"][:10], x["pagata_da"], Decimal(str(x["importo"])).normalize(), x["ripartizione"])
+        if conta(dict(r)) != conta(dopo):
+            richiedi_aperto(c, min(r["data"][:10], dopo["data"]), "data, importo, chi ha pagato e divisione di questa spesa")
         c.execute("UPDATE spese SET data=?, pagata_da=?, importo=?, descrizione=?, ripartizione=?, modificata=? WHERE id=?",
                   (*dopo.values(), adesso(), spid))
         registra(c, u["nome"], "spesa modificata", {"id": spid, "prima": {k: r[k] for k in dopo}, "dopo": dopo})
@@ -54,6 +109,7 @@ def monta(app, nucleo) -> None:
     def annulla_spesa(spid: str, u=Depends(utente), c=Depends(db)):
         """Non si cancella: resta nell'elenco barrata e non conta più nei conti."""
         r = _spesa(c, spid, u)
+        richiedi_aperto(c, r["data"], "questa spesa")
         c.execute("UPDATE spese SET annullata = 1, annullata_da = ?, modificata = ? WHERE id = ?", (u["nome"], adesso(), spid))
         registra(c, u["nome"], "spesa annullata", dict(r))
         return {"ok": True}
@@ -63,6 +119,7 @@ def monta(app, nucleo) -> None:
         chi = controlla_socio(c, dati.pagata_da or u["nome"])
         if dati.ripartizione not in (None, "uso", "uguale"):
             controlla_socio(c, dati.ripartizione)
+        richiedi_aperto(c, dati.data or date.today(), "spese con quella data")
         spid = nuovo_id("sp")
         c.execute("INSERT INTO spese(id, data, pagata_da, importo, descrizione, ripartizione, creata_da) VALUES (?,?,?,?,?,?,?)",
                   (spid, (dati.data or date.today()).isoformat(), chi, str(dati.importo), dati.descrizione,
@@ -84,6 +141,7 @@ def monta(app, nucleo) -> None:
         if altro == u["nome"]:
             raise HTTPException(422, "Non puoi pagare te stesso")
         da, a, conf = (u["nome"], altro, 0) if dati.verso == "dato" else (altro, u["nome"], 1)
+        richiedi_aperto(c, dati.data or date.today(), "pagamenti con quella data")
         pid = nuovo_id("pg")
         c.execute("INSERT INTO pagamenti(id, data, da, a, importo, confermato) VALUES (?,?,?,?,?,?)",
                   (pid, (dati.data or date.today()).isoformat(), da, a, str(dati.importo), conf))
@@ -100,6 +158,7 @@ def monta(app, nucleo) -> None:
             raise HTTPException(403, "Lo conferma solo chi riceve i soldi")
         if r["annullato"]:
             raise HTTPException(409, "Il pagamento è stato annullato: se serve, registratene uno nuovo")
+        richiedi_aperto(c, r["data"], "questo pagamento")
         c.execute("UPDATE pagamenti SET confermato = 1 WHERE id = ?", (pid,))
         registra(c, u["nome"], "pagamento confermato", {"id": pid})
         return {"ok": True}
@@ -118,6 +177,7 @@ def monta(app, nucleo) -> None:
             raise HTTPException(409, f"Non è ancora confermato: lo può togliere {r['da']}, che l'ha inserito")
         if r["a"] != u["nome"] and not u["admin"]:
             raise HTTPException(403, f"Lo annulla {r['a']}, che ha ricevuto i soldi (o l'amministratore)")
+        richiedi_aperto(c, r["data"], "questo pagamento")
         c.execute("UPDATE pagamenti SET confermato = 0, annullato = 1, annullato_da = ?, annullato_il = ? WHERE id = ?",
                   (u["nome"], adesso(), pid))
         registra(c, u["nome"], "pagamento confermato annullato", dict(r))
@@ -217,9 +277,17 @@ def monta(app, nucleo) -> None:
         """Saldi e pareggio, più (0.9.1) il perché di ogni saldo, il riepilogo per socio (di tasca / consumato)
         e l'estratto conto "in parole". Regole e calcoli sono quelli del motore: qui si raggruppa soltanto."""
         regole, dati = carica_regole(c), carica_dati(c)
-        mov = movimenti_storici(c, dati, dal, al)
-        s = saldi(mov, regole.persone)
-        persone = list(regole.persone)
+        ch = chiusura_attiva(c) if dal is None and al is None else None
+        if ch:                                          # dopo una chiusura: riporto + quello che è successo dopo
+            mov, riporto, _ = movimenti_aperti(c, dati)
+            s, _ = saldi_correnti(c, dati, regole.persone)
+            dal = ch["fino_al"] + timedelta(days=1)
+        else:
+            att = chiusura_attiva(c)
+            dopo_chiusura = att["fino_al"] + timedelta(days=1) if att else None
+            mov = movimenti_storici(c, dati, dal, al, ore_dal=dopo_chiusura if dopo_chiusura and dal and dal >= dopo_chiusura else None)
+            s, riporto = saldi(mov, regole.persone), {}
+        persone = list(dict.fromkeys(list(regole.persone) + list(riporto)))
         dentro = lambda d: d is not None and (dal is None or d >= dal) and (al is None or d <= al)
         per_causale: dict = {}
         for m in mov:
@@ -227,9 +295,14 @@ def monta(app, nucleo) -> None:
                 per_causale[m.causale] = per_causale.get(m.causale, Decimal(0)) + m.importo
 
         # perché: per ognuno, crediti e debiti per causale (i pagamenti a parte)
-        zero = lambda: {k: Decimal(0) for k in ("filamento", "corrente", "spesa", "bobina", "pagamento")}
+        zero = lambda: {k: Decimal(0) for k in ("filamento", "corrente", "spesa", "bobina", "pagamento", "riporto")}
         crediti, debiti = {p: zero() for p in persone}, {p: zero() for p in persone}
         tra: dict = {}                                  # "A|B" → {causale: quanto A deve a B, al netto}
+        for p, v in riporto.items():                    # il saldo portato dalla chiusura
+            if v > 0:
+                crediti[p]["riporto"] += v
+            elif v < 0:
+                debiti[p]["riporto"] -= v
         for m in mov:
             crediti[m.creditore][m.causale] += m.importo
             debiti[m.debitore][m.causale] += m.importo
@@ -333,6 +406,8 @@ def monta(app, nucleo) -> None:
                            "ancora_in_bobina": eur(rimasto[p])} for p in persone],
             "estratto": estratto,
             "ospite": regole.ospite,
+            "chiusura": ch and {"id": ch["id"], "fino_al": ch["fino_al"].isoformat(), "chi": ch["chi"], "creata": ch["creata"],
+                                "riporto": {k: str(v) for k, v in riporto.items()}},
         }
 
     # --- statistiche (0.9.1): cruscotto in Home e pagina Statistiche. Solo stampe definitive; nessun dato nuovo ---
@@ -403,5 +478,203 @@ def monta(app, nucleo) -> None:
             "macchina": {"ore_totali": ore_txt(ore_macchina), "stampe_totali": len(dati.stampe)},
             "file": {"numero": allegati[0], "byte": allegati[1]},
         }
+
+    # --- saldi a un certo giorno e resoconto del mese (1.1.0) ---
+
+    def saldi_al(c, dati, persone, giorno: date) -> dict:
+        """Saldi alla fine di `giorno`: dopo l'ultima chiusura riporto + movimenti, prima lo storico com'è oggi."""
+        ch = chiusura_attiva(c)
+        if ch and giorno >= ch["fino_al"]:
+            mov, riporto, _ = movimenti_aperti(c, dati, al=giorno)
+        else:
+            mov, riporto = movimenti_storici(c, dati, None, giorno), {}
+        tutti = list(dict.fromkeys(list(persone) + list(riporto)))
+        s = saldi(mov, tutti)
+        return {p: euro(s.get(p, Decimal(0)) + riporto.get(p, Decimal(0))) for p in tutti}
+
+    @app.get("/api/resoconto")
+    def resoconto(mese: str, u=Depends(utente), c=Depends(db)):
+        """Resoconto di un mese (AAAA-MM): saldi a inizio e fine mese; stampe, spese, pagamenti ed estratto si
+        prendono dagli altri indirizzi, filtrati sul mese."""
+        try:
+            inizio = date.fromisoformat(mese + "-01")
+        except ValueError:
+            raise HTTPException(422, "Mese nel formato AAAA-MM")
+        fine = (inizio.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        if inizio > date.today():
+            raise HTTPException(422, "Il mese non è ancora cominciato")
+        fine = min(fine, date.today())
+        regole, dati = carica_regole(c), carica_dati(c)
+        ch = chiusura_attiva(c)
+        return {"mese": mese, "dal": inizio.isoformat(), "al": fine.isoformat(),
+                "saldi_inizio": {k: str(v) for k, v in saldi_al(c, dati, regole.persone, inizio - timedelta(days=1)).items()},
+                "saldi_fine": {k: str(v) for k, v in saldi_al(c, dati, regole.persone, fine).items()},
+                "chiusura": ch and {"fino_al": ch["fino_al"].isoformat(), "chi": ch["chi"]}}
+
+    # --- Esporta in Excel (1.1.0): i conti in un foglio di calcolo, con le formule che spiegano ogni cifra ---
+
+    @app.get("/api/conti/excel")
+    def esporta_excel(dal: date | None = None, al: date | None = None, u=Depends(utente), c=Depends(db)):
+        from io import BytesIO
+        from fastapi.responses import Response
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        regole, dati = carica_regole(c), carica_dati(c)
+        asp = nucleo.leggi_aspetto(c)
+        valuta = asp.get("valuta") or "€"
+        ch = chiusura_attiva(c) if dal is None and al is None else None
+        if ch:
+            mov, riporto, _ = movimenti_aperti(c, dati)
+            dal_eff = ch["fino_al"] + timedelta(days=1)
+        else:
+            mov, riporto, dal_eff = movimenti_storici(c, dati, dal, al), {}, dal
+        dentro = lambda d: d is not None and (dal_eff is None or d >= dal_eff) and (al is None or d <= al)
+        persone = list(dict.fromkeys(list(regole.persone) + list(riporto)))
+        b = dati.bobine_per_id()
+        stampe = {s.id: s for s in dati.stampe}
+        spese = {s.id: s for s in dati.spese}
+
+        wb = Workbook()
+        EUR = f'#,##0.00 "{valuta}";-#,##0.00 "{valuta}"'
+        testata = PatternFill("solid", fgColor="1F2937")
+        chiaro = PatternFill("solid", fgColor="F3F0E8")
+
+        def foglio(nome, colonne, larghezze, primo=False):
+            ws = wb.active if primo else wb.create_sheet()
+            ws.title = nome
+            if colonne:
+                ws.append(colonne)
+                for i, w in enumerate(larghezze, 1):
+                    ws.column_dimensions[get_column_letter(i)].width = w
+                    cella = ws.cell(1, i)
+                    cella.font, cella.fill = Font(bold=True, color="FFFFFF"), testata
+                    cella.alignment = Alignment(vertical="center", wrap_text=True)
+                ws.freeze_panes = "A2"
+            return ws
+
+        def formato(ws, colonne_euro, da=2):
+            for col in colonne_euro:
+                for r in range(da, ws.max_row + 1):
+                    ws[f"{col}{r}"].number_format = EUR
+
+        periodo = (f"dal {dal_eff:%d/%m/%Y}" if dal_eff else "dall'inizio") + (f" al {al:%d/%m/%Y}" if al else " a oggi")
+        # Leggimi
+        ws = foglio("Leggimi", None, None, primo=True)
+        ws.column_dimensions["A"].width = 110
+        righe = [
+            (f"{asp.get('marchio') or 'Stampante 3D'} — conti {periodo}", Font(bold=True, size=14)),
+            (f"Creato il {date.today():%d/%m/%Y} da {u['nome']}. Le cifre sono le stesse dell'app; le formule mostrano come nascono.", None),
+            ("", None),
+            ("Come si calcola", Font(bold=True, size=12)),
+            ("• Filamento di una stampa = grammi × prezzo al grammo della bobina (prezzo ÷ grammi della bobina). Foglio Stampe, colonna I.", None),
+            ("• Corrente di una stampa = ore × potenza della stampante (kW) × prezzo della corrente (€/kWh), con le regole valide quel giorno. Colonna M.", None),
+            ("• Il filamento lo rimborsa chi stampa a chi ha comprato la bobina; una bobina pagata da tutti, ai soci di allora in parti uguali.", None),
+            ("• La corrente va a chi ospita la stampante. Una stampa per tutti si divide tra i soci di quel giorno.", None),
+            ("• Le spese comuni si dividono in parti uguali, in base alle ore stampate, oppure le paga uno solo (foglio Spese).", None),
+            ("• Ogni debito è una riga del foglio Movimenti: chi deve, a chi, quanto e perché. Un pagamento confermato è un debito al contrario.", None),
+            ("• Saldo di ciascuno (foglio Saldi) = riporto della chiusura + quanto gli devono − quanto deve. La somma dei saldi è sempre zero.", None),
+            ("  Positivo = deve ricevere; negativo = deve dare.", None),
+        ]
+        if ch:
+            righe.append((f"• I conti sono chiusi al {ch['fino_al']:%d/%m/%Y}: quello che è successo prima è nel riporto (foglio Saldi, colonna B).", None))
+        for testo, font in righe:
+            ws.append([testo])
+            if font:
+                ws.cell(ws.max_row, 1).font = font
+
+        # Stampe: una riga per bobina usata
+        ws = foglio("Stampe", ["Data", "Stampa", "Chi", "Per tutti", "Bobina", "Comprata da", "Grammi", "Prezzo al grammo",
+                               "Filamento", "Ore", "kW", "Prezzo kWh", "Corrente"],
+                    [11, 34, 12, 9, 26, 16, 9, 14, 13, 8, 7, 11, 12])
+        for s in sorted((s for s in dati.stampe if dentro(s.data)), key=lambda x: x.data):
+            r_ = carica_regole(c, s.data)
+            consumi = list(s.consumi.items()) or [(None, Decimal(0))]
+            for i, (bid, g) in enumerate(consumi):
+                bo = b.get(bid)
+                riga = ws.max_row + 1
+                da = ("Tutti" if bo and bo.societa else bo.pagata_da) if bo else ""
+                valori = [s.data, s.descrizione or "Stampa", s.chi, "sì" if s.comune else "", bo.nome if bo else "", da,
+                          float(g), float(bo.prezzo_grammo) if bo else 0, f"=G{riga}*H{riga}"]
+                if i == 0:
+                    kw, kwh = (float(r_.consumo_kw), float(r_.prezzo_kwh)) if r_.corrente == "ore" else (0, 0)
+                    valori += [float(s.ore), kw, kwh, f"=J{riga}*K{riga}*L{riga}"]
+                ws.append(valori)
+                ws.cell(riga, 1).number_format = "dd/mm/yyyy"
+                ws.cell(riga, 8).number_format = f'0.0000 "{valuta}"'
+        fine_st = ws.max_row
+        ws.append(["Totale", "", "", "", "", "", f"=SUM(G2:G{fine_st})", "", f"=SUM(I2:I{fine_st})", f"=SUM(J2:J{fine_st})", "", "", f"=SUM(M2:M{fine_st})"])
+        for col in range(1, 14):
+            ws.cell(ws.max_row, col).font, ws.cell(ws.max_row, col).fill = Font(bold=True), chiaro
+        formato(ws, ["I", "L", "M"])
+
+        # Spese
+        ws = foglio("Spese", ["Data", "Descrizione", "Pagata da", "Importo", "Divisa"], [11, 40, 14, 12, 26])
+        for sp in sorted((s for s in dati.spese if dentro(s.data)), key=lambda x: x.data):
+            rip = sp.ripartizione or regole.ripartizione_spese
+            ws.append([sp.data, sp.descrizione, sp.pagata_da, float(sp.importo),
+                       {"uso": "in base alle ore stampate", "uguale": "in parti uguali"}.get(rip, f"tutta a carico di {rip}")])
+            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+        formato(ws, ["D"])
+
+        # Pagamenti
+        ws = foglio("Pagamenti", ["Data", "Da", "A", "Importo", "Stato"], [11, 14, 14, 12, 16])
+        for pg in sorted((p for p in dati.pagamenti if dentro(p.data)), key=lambda x: x.data):
+            ws.append([pg.data, pg.da, pg.a, float(pg.importo), "confermato" if pg.confermato else "da confermare (non conta)"])
+            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+        formato(ws, ["D"])
+
+        # Movimenti
+        ws = foglio("Movimenti", ["Data", "Per cosa", "Causale", "Chi deve", "A chi", "Importo"], [11, 40, 12, 14, 14, 13])
+        for m in sorted(mov, key=lambda x: (x.data, x.rif)):
+            if m.rif in stampe:
+                cosa = stampe[m.rif].descrizione or "Stampa"
+            elif m.rif in spese:
+                cosa = spese[m.rif].descrizione
+            elif m.rif in b:
+                cosa = b[m.rif].nome
+            elif m.causale == "pagamento":
+                cosa = "Pagamento"
+            else:
+                cosa = "Corrente a forfait"
+            ws.append([m.data, cosa, m.causale, m.debitore, m.creditore, float(m.importo)])
+            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+        formato(ws, ["F"])
+        ultima = max(ws.max_row, 2)
+
+        # Saldi, con le formule
+        ws = foglio("Saldi", ["Socio", "Riporto della chiusura", "Gli devono", "Deve", "Saldo", "Saldo nell'app"], [16, 16, 13, 13, 13, 14])
+        s = saldi(mov, persone)
+        for i, p in enumerate(persone, 2):
+            ws.append([p, float(riporto.get(p, 0)), f'=SUMIF(Movimenti!E2:E{ultima},A{i},Movimenti!F2:F{ultima})',
+                       f'=SUMIF(Movimenti!D2:D{ultima},A{i},Movimenti!F2:F{ultima})', f"=B{i}+C{i}-D{i}",
+                       float(euro(s.get(p, Decimal(0)) + riporto.get(p, Decimal(0))))])
+        n = len(persone) + 1
+        ws.append(["Totale", f"=SUM(B2:B{n})", f"=SUM(C2:C{n})", f"=SUM(D2:D{n})", f"=ROUND(SUM(E2:E{n}),2)", f"=SUM(F2:F{n})"])
+        for col in range(1, 7):
+            ws.cell(ws.max_row, col).font, ws.cell(ws.max_row, col).fill = Font(bold=True), chiaro
+        ws.append([])
+        ws.append(["La colonna Saldo è calcolata dalle formule; \"Saldo nell'app\" è quello che mostra l'app (arrotondato una volta sola: "
+                   "al massimo un centesimo di differenza). Il totale dei saldi è zero."])
+        formato(ws, ["B", "C", "D", "E", "F"])
+
+        # Regole
+        ws = foglio("Regole", ["Valide dal", "Chi ospita", "Potenza kW", "Prezzo kWh", "Corrente", "Bobine comuni", "Spese", "Soglia pareggio"],
+                    [12, 14, 11, 11, 10, 14, 12, 14])
+        for v in storico_regole(c):
+            x = v["valori"]
+            ws.append(["dall'inizio" if v["dal"] == "2000-01-01" else date.fromisoformat(v["dal"]), x.get("ospite"),
+                       float(Decimal(x["consumo_kw"])), float(Decimal(x["prezzo_kwh"])), x.get("corrente"),
+                       x.get("bobine_comuni"), x.get("ripartizione_spese"), float(Decimal(x["soglia_pareggio"]))])
+            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+        formato(ws, ["D", "H"])
+
+        buf = BytesIO()
+        wb.save(buf)
+        nome = f"conti-{date.today():%Y-%m-%d}.xlsx"
+        registra(c, u["nome"], "conti esportati in Excel", {"dal": dal_eff and dal_eff.isoformat(), "al": al and al.isoformat()})
+        return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
     nucleo.pubblica(locals())

@@ -171,10 +171,21 @@ def monta(app, nucleo) -> None:
         return [_stampa_json(c, r, b) for r in
                 c.execute("SELECT * FROM stampe WHERE bozza = 1 AND creata_da = ? ORDER BY creata DESC", (u["nome"],)).fetchall()]
 
+    def _economia(c, data, chi, ore, comune, consumi) -> tuple:
+        """Ciò che di una stampa conta nei conti (dopo una chiusura non cambia più)."""
+        return (str(data)[:10], chi, Decimal(str(ore)).normalize(), bool(comune),
+                tuple(sorted((k, Decimal(str(v)).normalize()) for k, v in consumi.items())))
+
+    def _economia_salvata(c, r) -> tuple:
+        consumi = {x["bobina_id"]: x["grammi"] for x in c.execute("SELECT * FROM consumi WHERE stampa_id = ?", (r["id"],))}
+        return _economia(c, r["data"], r["chi"], r["ore"], r["comune"], consumi)
+
     @app.post("/api/stampe", status_code=201)
     def nuova_stampa(dati: StampaIn, u=Depends(utente), c=Depends(db)):
         sid = nuovo_id("st")
         st = _stampa_da_input(c, dati, u, sid)
+        if not dati.bozza:
+            nucleo.richiedi_aperto(c, st.data, "stampe con quella data")
         _scrivi_stampa(c, sid, st, u, dati.bozza, nuova=True, scheda=_scheda_da_input(dati))
         nucleo._collega_allegati(c, sid, dati.allegati, u, dati.piatto)
         costo = costo_stampa(st, carica_dati(c).bobine_per_id(), carica_regole(c, st.data))
@@ -196,6 +207,11 @@ def monta(app, nucleo) -> None:
         prima = _stampa_json(c, r, _bobine_e_colori(c))
         st = _stampa_da_input(c, dati, u, sid, r)
         conferma = bool(r["bozza"]) and not dati.bozza
+        if conferma:
+            nucleo.richiedi_aperto(c, st.data, "stampe con quella data")
+        elif not r["bozza"] and _economia_salvata(c, r) != _economia(c, st.data, st.chi, st.ore, st.comune, st.consumi):
+            nucleo.richiedi_aperto(c, min(date.fromisoformat(r["data"][:10]), st.data),
+                                   "grammi, bobine, ore, data e chi di questa stampa (note, voto e foto sì)")
         _scrivi_stampa(c, sid, st, u, dati.bozza, nuova=False, scheda=_scheda_da_input(dati), conferma=conferma)
         nucleo._collega_allegati(c, sid, dati.allegati, u, dati.piatto)
         costo = costo_stampa(st, carica_dati(c).bobine_per_id(), carica_regole(c, st.data))
@@ -222,6 +238,7 @@ def monta(app, nucleo) -> None:
             return {"ok": True}
         if r["creata_da"] != u["nome"] and not u["admin"]:
             raise HTTPException(403, "Può eliminarla solo chi l'ha registrata")
+        nucleo.richiedi_aperto(c, date.fromisoformat(r["data"][:10]), "questa stampa")
         nucleo._rimuovi_allegati_stampa(c, sid)
         c.execute("DELETE FROM stampe WHERE id = ?", (sid,))
         registra(c, u["nome"], "stampa eliminata", dict(r))

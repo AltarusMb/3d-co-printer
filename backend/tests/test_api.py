@@ -1,6 +1,7 @@
 """Test delle API. Avvio (dalla cartella backend): python -m unittest -v"""
 import os
 import unittest
+from datetime import date
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -1683,6 +1684,131 @@ class TestPosti0110(Base):
                                                             "materiali": [{"bobina_id": b}]})
         p = next(x for x in self.c["Carla"].get("/api/prenotazioni?dal=2030-01-01").json() if x["id"] == r.json()["id"])
         self.assertEqual(p["stato"], "presenti")
+
+
+class TestConti110(Base):
+    """1.1.0: chiusura del pareggio, dati chiusi, "come pagarmi", Excel, resoconto del mese."""
+
+    def setUp(self):
+        super().setUp()
+        from datetime import timedelta
+        self.oggi = date.today()
+        self.ieri = (self.oggi - timedelta(days=1)).isoformat()
+        self.prima = (self.oggi - timedelta(days=3)).isoformat()
+        self.nero = self.bobina(chi="Bruno", materiale="PLA", prezzo="20", grammi=1000)            # 0,02 €/g
+
+    def stampa(self, chi, grammi, ore, data=None, **kw):
+        corpo = {"consumi": [{"bobina_id": self.nero, "grammi": grammi}], "ore": ore, **kw}
+        if data:
+            corpo["data"] = data
+        return self.c[chi].post("/api/stampe", json=corpo)
+
+    def saldi(self, chi="Carla"):
+        return self.c[chi].get("/api/conti").json()["saldi"]
+
+    def test_chiusura_ferma_i_conti_e_le_spese_dopo_contano_le_ore_nuove(self):
+        self.assertEqual(self.stampa("Carla", "100", "2", self.prima).status_code, 201)
+        prima = self.saldi()
+        self.assertEqual(self.c["Carla"].post("/api/chiusure", json={"fino_al": self.ieri}).status_code, 403)
+        self.assertEqual(self.c["Anna"].post("/api/chiusure", json={"fino_al": "2099-01-01"}).status_code, 422)
+        # un pagamento da confermare impedisce la chiusura
+        pid = self.c["Carla"].post("/api/pagamenti", json={"controparte": "Bruno", "importo": "1", "verso": "dato"}).json()["id"]
+        r = self.c["Anna"].post("/api/chiusure", json={"fino_al": self.ieri})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("da confermare", r.json()["detail"])
+        self.c["Carla"].delete(f"/api/pagamenti/{pid}")
+        r = self.c["Anna"].post("/api/chiusure", json={"fino_al": self.ieri})
+        self.assertEqual((r.status_code, r.json()["saldi"]), (201, prima))
+        self.assertEqual(self.c["Anna"].post("/api/chiusure", json={"fino_al": self.ieri}).status_code, 409)   # già chiusi
+        d = self.c["Carla"].get("/api/conti").json()
+        self.assertEqual((d["saldi"], d["chiusura"]["fino_al"], d["chiusura"]["riporto"]), (prima, self.ieri, prima))
+        self.assertEqual(d["estratto"], [])                                  # dopo la chiusura non è successo niente
+        # dopo la chiusura: Bruno stampa 3 ore, Anna compra un ugello "in base all'uso": lo paga solo Bruno
+        self.assertEqual(self.stampa("Bruno", "10", "3").status_code, 201)
+        self.assertEqual(self.c["Anna"].post("/api/spese", json={"importo": "30", "descrizione": "Ugello", "ripartizione": "uso"}).status_code, 201)
+        s = self.saldi()
+        self.assertEqual(Decimal(s["Bruno"]), Decimal(prima["Bruno"]) - 30)    # le ore di Carla di prima non contano più
+        self.assertEqual(Decimal(s["Anna"]), Decimal(prima["Anna"]) + 30)
+        self.assertEqual(sum(Decimal(v) for v in s.values()), 0)
+        self.assertEqual(self.c["Carla"].get("/api/conti").json()["perche"]["Carla"]["debiti"]["riporto"], str(-Decimal(prima["Carla"])))
+        # riaprire: torna il calcolo su tutto lo storico (l'ugello si divide anche con le ore di Carla)
+        ch = self.c["Anna"].get("/api/chiusure").json()["attiva"]["id"]
+        self.assertEqual(self.c["Carla"].post(f"/api/chiusure/{ch}/riapri").status_code, 403)
+        self.assertEqual(self.c["Anna"].post(f"/api/chiusure/{ch}/riapri").json(), {"ok": True})
+        self.assertIsNone(self.c["Anna"].get("/api/chiusure").json()["attiva"])
+        self.assertNotEqual(self.saldi()["Bruno"], s["Bruno"])
+        azioni = [r["azione"] for r in self.c["Carla"].get("/api/registro?limite=20").json()]
+        self.assertIn("conti chiusi", azioni)
+        self.assertIn("chiusura riaperta", azioni)
+
+    def test_dati_chiusi(self):
+        sid = self.stampa("Carla", "100", "2", self.prima).json()["id"]
+        spid = self.c["Anna"].post("/api/spese", json={"importo": "9", "descrizione": "Colla", "data": self.prima}).json()["id"]
+        pid = self.c["Bruno"].post("/api/pagamenti", json={"controparte": "Carla", "importo": "1", "verso": "ricevuto", "data": self.prima}).json()["id"]
+        self.c["Anna"].post("/api/chiusure", json={"fino_al": self.ieri})
+        r = self.stampa("Carla", "5", "1", self.prima)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Conti chiusi", r.json()["detail"])
+        st = self.c["Carla"].get(f"/api/stampe/{sid}").json()
+        base = {"consumi": [{"bobina_id": self.nero, "grammi": "100"}], "ore": "2", "data": self.prima, "chi": "Carla"}
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json={**base, "note": "ok", "voto": 4}).status_code, 200)   # note e voto sì
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json={**base, "ore": "3"}).status_code, 409)
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json={**base, "data": self.oggi.isoformat()}).status_code, 409)
+        self.assertEqual(self.c["Carla"].delete(f"/api/stampe/{sid}").status_code, 409)
+        self.assertEqual(st["descrizione"], self.c["Carla"].get(f"/api/stampe/{sid}").json()["descrizione"])
+        self.assertEqual(self.c["Anna"].put(f"/api/spese/{spid}", json={"importo": "9", "descrizione": "Colla vinilica", "data": self.prima}).status_code, 200)
+        self.assertEqual(self.c["Anna"].put(f"/api/spese/{spid}", json={"importo": "10", "descrizione": "Colla", "data": self.prima}).status_code, 409)
+        self.assertEqual(self.c["Anna"].post(f"/api/spese/{spid}/annulla").status_code, 409)
+        self.assertEqual(self.c["Anna"].post("/api/spese", json={"importo": "5", "descrizione": "X", "data": self.prima}).status_code, 409)
+        self.assertEqual(self.c["Bruno"].post(f"/api/pagamenti/{pid}/annulla").status_code, 409)
+        self.assertEqual(self.c["Anna"].put("/api/regole", json={"prezzo_kwh": "0.4", "valide_dal": self.ieri}).status_code, 409)
+        self.assertEqual(self.c["Anna"].put("/api/regole", json={"prezzo_kwh": "0.4", "valide_dal": self.oggi.isoformat()}).status_code, 200)
+        # una bozza vecchia non si conferma dentro i conti chiusi; con la data di oggi sì
+        bz = self.stampa("Carla", "5", "1", bozza=True).json()["id"]
+        conferma = {"consumi": [{"bobina_id": self.nero, "grammi": "5"}], "ore": "1", "bozza": False}
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{bz}", json={**conferma, "data": self.prima}).status_code, 409)
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{bz}", json={**conferma, "data": self.oggi.isoformat()}).status_code, 200)
+
+    def test_come_pagarmi(self):
+        self.assertEqual(self.c["Bruno"].put("/api/persone/Bruno", json={"come_pagarmi": "  IT60 X054 2811 1010 0000 0123 456  "}).status_code, 200)
+        self.assertEqual(self.c["Anna"].put("/api/persone/Bruno", json={"come_pagarmi": "altro"}).status_code, 403)     # nemmeno l'admin
+        elenco = {p["nome"]: p for p in self.c["Carla"].get("/api/persone").json()}
+        self.assertEqual(elenco["Bruno"]["come_pagarmi"], "IT60 X054 2811 1010 0000 0123 456")
+        self.assertIsNone(elenco["Carla"]["come_pagarmi"])
+        self.c["Bruno"].put("/api/persone/Bruno", json={"come_pagarmi": ""})
+        self.assertIsNone({p["nome"]: p for p in self.c["Carla"].get("/api/persone").json()}["Bruno"]["come_pagarmi"])
+
+    def test_excel_con_le_formule(self):
+        import io
+        from openpyxl import load_workbook
+        self.stampa("Carla", "100", "2")
+        self.c["Anna"].post("/api/spese", json={"importo": "30", "descrizione": "Ugello", "ripartizione": "uguale"})
+        r = self.c["Carla"].get("/api/conti/excel")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("spreadsheetml", r.headers["content-type"])
+        wb = load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ["Leggimi", "Stampe", "Spese", "Pagamenti", "Movimenti", "Saldi", "Regole"])
+        stampe = list(wb["Stampe"].iter_rows(min_row=2, values_only=True))
+        self.assertEqual((stampe[0][6], stampe[0][7], stampe[0][8], stampe[0][12]), (100, 0.02, "=G2*H2", "=J2*K2*L2"))
+        saldi = {r[0]: r for r in wb["Saldi"].iter_rows(min_row=2, max_row=4, values_only=True)}
+        app = self.saldi()
+        self.assertEqual({k: f"{v[5]:.2f}" for k, v in saldi.items()}, app)
+        self.assertTrue(saldi["Anna"][2].startswith("=SUMIF(Movimenti!"))
+        mov = list(wb["Movimenti"].iter_rows(min_row=2, values_only=True))
+        # ricalcolo delle formule "a mano": gli devono − deve = saldo dell'app
+        for nome in ("Anna", "Bruno", "Carla"):
+            calcolato = sum(m[5] for m in mov if m[4] == nome) - sum(m[5] for m in mov if m[3] == nome)
+            self.assertAlmostEqual(calcolato, float(app[nome]), places=2)
+        self.assertEqual(self.c["Carla"].get("/api/conti/excel?dal=2020-01-01&al=2020-12-31").status_code, 200)
+
+    def test_resoconto_del_mese(self):
+        self.stampa("Carla", "100", "2")
+        mese = self.oggi.strftime("%Y-%m")
+        r = self.c["Bruno"].get(f"/api/resoconto?mese={mese}").json()
+        self.assertEqual(r["saldi_fine"], self.saldi())
+        self.assertTrue(all(Decimal(v) == 0 for v in r["saldi_inizio"].values()))
+        self.assertEqual(self.c["Bruno"].get("/api/resoconto?mese=2099-01").status_code, 422)
+        self.assertEqual(self.c["Bruno"].get("/api/resoconto?mese=boh").status_code, 422)
 
 
 class TestPrimoAvvio0101(unittest.TestCase):

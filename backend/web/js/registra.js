@@ -15,10 +15,14 @@ const PIATTI = ["Textured PEI", "Smooth PEI", "Cool Plate", "Engineering Plate",
 let schedaDaAprire = null;         // id della bozza o della stampa da riaprire in "Registra"
 const apriScheda = (id) => { schedaDaAprire = id; if (location.hash === "#/registra") vai(); else location.hash = "#/registra"; };
 const apriBozza = apriScheda;
+// 1.1.0: "Stampata ✓" dalla prenotazione: Registra si apre già compilata con i dati della prenotazione
+let daPrenotazione = null;
+const apriDaPrenotazione = (p) => { daPrenotazione = p; if (location.hash === "#/registra") vai(); else location.hash = "#/registra"; };
 const oraAdesso = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 async function registra() {
   const id = schedaDaAprire; schedaDaAprire = null;
+  const pre = id ? null : daPrenotazione; daPrenotazione = null;
   const [{ bobine: tutteBobine, gestore }, scheda] = await Promise.all([api("GET", "/bobine" + (id ? "?archiviate=true" : "")), id ? api("GET", `/stampe/${encodeURIComponent(id)}`) : null]);
   const bozza = scheda && scheda.bozza ? scheda : null;
   const modifica = scheda && !scheda.bozza ? scheda : null;      // stampa definitiva da correggere
@@ -227,6 +231,14 @@ async function registra() {
       async () => { await invia(bottone, false, ...resto); }, "Salva comunque");
   };
 
+  if (pre) {                                         // dalla prenotazione: giorno, ora, durata, descrizione, bobine
+    const ini = new Date(pre.inizio), fin = new Date(pre.fine), minuti = Math.max(0, Math.round((fin - ini) / 60000));
+    $("#r-desc").value = pre.descrizione || "";
+    $("#r-data").value = pre.inizio.slice(0, 10); $("#r-ora").value = pre.inizio.slice(11, 16);
+    $("#r-ore").value = Math.floor(minuti / 60); $("#r-min").value = minuti % 60;
+    const mat = (pre.materiali || []).filter((m) => attive.has(m.bobina_id));
+    if (mat.length) st.consumi = mat.map((m) => ({ bobina_id: m.bobina_id, grammi: m.grammi ? String(num(m.grammi)).replace(".", ",") : "" }));
+  }
   disegnaConsumi(); disegnaEtichette(); disegnaVoto(); aggiornaTipo(); aggiornaEsito(); aggiornaFine(); scegli("r-chi", st.chi); anteprima();
   $("#r-tipo").onclick = (e) => { const x = e.target.closest(".scelta")?.dataset.v; if (x) { st.perChi = x; aggiornaTipo(); anteprima(); } };
   $("#r-chi").onclick = (e) => { const x = e.target.closest(".scelta")?.dataset.v; if (x) { st.chi = x; scegli("r-chi", x); anteprima(); } };
