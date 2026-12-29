@@ -4,7 +4,8 @@
 
 // ---------- Registra stampa (nuova, bozza, stampa comune, modifica) ----------
 // Bozza: simulazione che vede solo chi la crea, fuori dai conti finché non si conferma "Stampata".
-// Comune: oggetto per tutti (es. pezzi per la stampante), costo diviso in parti uguali.
+// Chi la paga (1.3.0): un socio, alcuni (es. un regalo fatto in due, diviso in parti uguali) o tutti (stampa comune).
+// "Per altri" è solo un'indicazione (regalo, vendita): non cambia chi paga.
 // 0.8: scheda dettagliata con sezione tecnica e note facoltative; le stampe definitive si modificano.
 
 const MOTIVI = { si_stacca: "Si stacca dal piatto", spaghetti: "Spaghetti", intasamento: "Intasamento ugello", layer_shift: "Layer shift",
@@ -38,8 +39,12 @@ async function registra() {
   const attive = new Set(elenco.map((b) => b.id));
   const consumiScheda = scheda ? Object.entries(scheda.consumi).filter(([k]) => attive.has(k)).map(([k, g]) => ({ bobina_id: k, grammi: String(num(g)).replace(".", ",") })) : [];
   const persi = scheda ? Object.keys(scheda.consumi).filter((k) => !attive.has(k)) : [];
-  const st = { chi: scheda?.chi || io.nome, esito: scheda?.esito || "riuscita",
-    perChi: scheda?.comune ? "comune" : scheda?.per_altri ? "altri" : "me", etichette: [...(scheda?.etichette || [])],
+  // chi non è amministratore né gestore resta sempre tra chi paga (o lascia com'era una stampa già registrata)
+  const perTutti = io.admin || io.nome === gestore;
+  const pagatoriScheda = scheda ? (scheda.comune ? sociAttivi().map((p) => p.nome) : (scheda.soci || []).length ? scheda.soci : [scheda.chi]) : [io.nome];
+  const pagatori = persone.filter((p) => p.attivo !== false || pagatoriScheda.includes(p.nome));
+  const st = { chi: scheda?.chi || io.nome, paga: new Set(pagatoriScheda), comune: !!scheda?.comune, altri: !!scheda?.per_altri, esito: scheda?.esito || "riuscita",
+    etichette: [...(scheda?.etichette || [])],
     consumi: consumiScheda.length ? consumiScheda : [{ bobina_id: elenco[0].id, grammi: "" }], allegati: [], piatto: null,
     extra: [] };     // foto/video/file caricati in attesa di salvare (scheda nuova)
   const t = scheda?.tecnica || {};
@@ -59,13 +64,13 @@ async function registra() {
     ${modifica ? `<div class="banner piccolo">Stai correggendo una stampa già registrata: i conti si ricalcolano e il registro tiene il prima e il dopo.</div>` : ""}
     ${persi.length ? `<p class="minimo debito">${persi.length === 1 ? "Una bobina di questa stampa non è più" : `${persi.length} bobine di questa stampa non sono più`} nel magazzino attivo: ripristinala o scegline un'altra.</p>` : ""}
     <div class="campo"><label for="r-desc">Cosa hai stampato</label><input id="r-desc" maxlength="200" placeholder="Es. staffa telecamera" value="${v(scheda?.descrizione)}"></div>
-    <section><label>Per chi è</label><div class="scelte" id="r-tipo">
-      <button type="button" class="scelta" data-v="me">Per me</button>
-      <button type="button" class="scelta" data-v="comune">Comune</button>
-      <button type="button" class="scelta" data-v="altri">Per altri</button></div>
-      <p class="minimo tenue" id="r-tipo-nota" style="margin-top:6px"></p>
-      <input id="r-dest" maxlength="60" placeholder="Per chi? (es. regalo a Luca)" value="${v(scheda?.destinatario)}" style="margin-top:6px" hidden></section>
-    <section><label id="r-chi-etichetta">Chi stampa</label><div class="scelte" id="r-chi">${chiPossibili.map((p) => `<button type="button" class="scelta" data-v="${esc(p.nome)}">${esc(p.nome)}</button>`).join("")}</div></section>
+    <section><label id="r-paga-etichetta">Chi la paga</label><div class="scelte" id="r-paga" role="group" aria-labelledby="r-paga-etichetta">
+      ${pagatori.map((p) => `<button type="button" class="scelta" data-v="${esc(p.nome)}">${esc(p.nome)}</button>`).join("")}
+      <button type="button" class="scelta tutti" data-tutti>Tutti (comune)</button></div>
+      <p class="minimo tenue" id="r-paga-nota" style="margin-top:6px"></p></section>
+    <section id="r-lancia"><label id="r-chi-etichetta">Chi l'ha lanciata</label><div class="scelte" id="r-chi">${chiPossibili.map((p) => `<button type="button" class="scelta" data-v="${esc(p.nome)}">${esc(p.nome)}</button>`).join("")}</div></section>
+    <section><label class="riga piccolo" style="gap:8px"><input type="checkbox" id="r-altri" ${st.altri ? "checked" : ""} style="width:20px;height:20px;min-height:0"> È un regalo o è per altri</label>
+      <input id="r-dest" maxlength="60" placeholder="Per chi? (es. regalo a Luca)" value="${v(scheda?.destinatario)}" style="margin-top:6px" ${st.altri ? "" : "hidden"}></section>
     <section><label>Bobine e grammi usati</label><div id="r-consumi" style="display:flex;flex-direction:column;gap:8px"></div>
       <button type="button" id="r-agg" style="margin-top:8px">+ Altra bobina (multicolore)</button></section>
     <div class="griglia2">
@@ -150,12 +155,25 @@ async function registra() {
   let voto = scheda?.voto || null;
   const disegnaVoto = () => $$("#r-voto button").forEach((b) => b.classList.toggle("acceso", voto && Number(b.dataset.v) <= voto));
   const scegli = (gruppo, valore) => $$(`#${gruppo} .scelta`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === valore)));
-  const aggiornaTipo = () => {
-    scegli("r-tipo", st.perChi);
-    $("#r-chi-etichetta").textContent = st.perChi === "comune" ? "Chi l'ha lanciata" : "Chi stampa";
-    $("#r-dest").hidden = st.perChi !== "altri";
-    $("#r-tipo-nota").textContent = st.perChi === "comune" ? `Oggetto per tutti (es. pezzi per la stampante): filamento e corrente si dividono in ${sociAttivi().length} parti uguali.`
-      : st.perChi === "altri" ? "Regalo o vendita: è solo un'indicazione, il costo resta a chi stampa." : "";
+  const inPiu = () => st.comune || st.paga.size > 1;          // la dividono in più di uno
+  const aggiornaPaga = () => {
+    $$("#r-paga [data-v]").forEach((b) => b.setAttribute("aria-pressed", String(st.paga.has(b.dataset.v))));
+    $("#r-paga [data-tutti]").setAttribute("aria-pressed", String(st.comune));
+    $("#r-lancia").hidden = !inPiu() || chiPossibili.length < 2;     // se la paga uno solo, la stampa è sua
+    scegli("r-chi", st.chi);
+    const nomi = pagatori.map((p) => p.nome).filter((n) => st.paga.has(n));
+    $("#r-paga-nota").textContent = st.comune ? `Oggetto per tutti (es. pezzi per la stampante): filamento e corrente si dividono in ${sociAttivi().length} parti uguali.`
+      : nomi.length > 1 ? `Filamento e corrente si dividono ${nomi.length === 2 ? "a metà" : `in ${nomi.length} parti uguali`} tra ${elencoNomi(nomi)}.`
+      : pagatori.length > 1 ? "Tocca un altro nome per dividerla (es. un regalo fatto in due)." : "";
+  };
+  const toccaPaga = (nome) => {
+    if (!st.paga.has(nome)) st.paga.add(nome);
+    else if (st.paga.size === 1) return avviso("Almeno un socio la deve pagare", true);
+    else if (nome === io.nome && !perTutti) return avviso("Tra chi paga ci devi essere anche tu", true);
+    else st.paga.delete(nome);
+    const attivi = sociAttivi();                      // scelti tutti a mano: è la stampa comune
+    st.comune = attivi.length > 1 && st.paga.size === attivi.length && attivi.every((p) => st.paga.has(p.nome));
+    aggiornaPaga(); anteprima();
   };
   const aggiornaEsito = () => { scegli("r-esito", st.esito); $("#r-motivo-box").hidden = !["fallita", "parziale"].includes(st.esito); };
   const aggiornaFine = () => {
@@ -175,9 +193,9 @@ async function registra() {
     return Object.values(out).some((x) => x !== null) ? out : null;
   };
   const corpo = (comeBozza) => ({
-    chi: st.chi, data: $("#r-data").value || oggi(), ora_inizio: $("#r-ora").value || null, esito: st.esito,
-    descrizione: $("#r-desc").value.trim(), comune: st.perChi === "comune", per_altri: st.perChi === "altri",
-    destinatario: st.perChi === "altri" ? ($("#r-dest").value.trim() || null) : null, bozza: comeBozza,
+    chi: inPiu() ? st.chi : [...st.paga][0], soci: st.comune ? [] : [...st.paga], data: $("#r-data").value || oggi(), ora_inizio: $("#r-ora").value || null, esito: st.esito,
+    descrizione: $("#r-desc").value.trim(), comune: st.comune, per_altri: $("#r-altri").checked,
+    destinatario: $("#r-altri").checked ? ($("#r-dest").value.trim() || null) : null, bozza: comeBozza,
     ore: (num($("#r-ore").value) + num($("#r-min").value) / 60).toFixed(4),
     consumi: st.consumi.filter((c) => num(c.grammi) > 0).map((c) => ({ bobina_id: c.bobina_id, grammi: decimale(c.grammi, "Grammi") })),
     motivo_fallimento: ["fallita", "parziale"].includes(st.esito) ? ($("#r-motivo").value || null) : null,
@@ -201,7 +219,8 @@ async function registra() {
           <div class="riga tra piccolo tenue"><span>Corrente (stima)</span><span>${eur(c.corrente)}</span></div>
           <div class="riga tra" style="margin-top:6px"><b>Costo della stampa</b><span class="grande" style="font-size:24px">${eur(c.totale)}</span></div>
           ${c.comune ? `<p class="piccolo" style="margin-top:4px"><b>Stampa comune: ${eur(c.quota_a_testa)} a testa.</b></p>` : ""}
-          <p class="minimo tenue" style="margin-top:4px">${c.comune ? `${esc(st.chi)} deve agli altri la sua parte: ${eur(c.da_rimborsare)}` : `Di questi, ${esc(st.chi)} deve agli altri ${eur(c.da_rimborsare)}`}${c.dettaglio.filter((x) => x.a).map((x) => x.a === "Società" ? ` · bobina di tutti: ${quotaAgliAltri()}` : ` · bobina di ${esc(x.a)}`).join("")}.</p>
+          ${c.tra ? `<p class="piccolo" style="margin-top:4px"><b>Divisa tra ${esc(elencoNomi(c.tra))}: ${eur(c.quota_a_testa)} a testa.</b></p>` : ""}
+          <p class="minimo tenue" style="margin-top:4px">${c.tra ? c.tra.map((p) => `${esc(p)} deve agli altri ${eur(c.dovuti[p])}`).join(" · ") : c.comune ? `${esc(st.chi)} deve agli altri la sua parte: ${eur(c.da_rimborsare)}` : `Di questi, ${esc(b.chi)} deve agli altri ${eur(c.da_rimborsare)}`}${c.dettaglio.filter((x) => x.a).map((x) => x.a === "Società" ? ` · bobina di tutti${c.tra ? "" : `: ${quotaAgliAltri()}`}` : ` · bobina di ${esc(x.a)}`).join("")}.</p>
           ${(c.avvisi || []).map((a) => `<p class="minimo debito" style="margin-top:4px">Attenzione: ${esc(a)}.</p>`).join("")}`;
       } catch (e) { if ($("#r-costo")) $("#r-costo").innerHTML = `<p class="debito piccolo">${esc(e.message)}</p>`; }
     }, 300);
@@ -239,8 +258,15 @@ async function registra() {
     const mat = (pre.materiali || []).filter((m) => attive.has(m.bobina_id));
     if (mat.length) st.consumi = mat.map((m) => ({ bobina_id: m.bobina_id, grammi: m.grammi ? String(num(m.grammi)).replace(".", ",") : "" }));
   }
-  disegnaConsumi(); disegnaEtichette(); disegnaVoto(); aggiornaTipo(); aggiornaEsito(); aggiornaFine(); scegli("r-chi", st.chi); anteprima();
-  $("#r-tipo").onclick = (e) => { const x = e.target.closest(".scelta")?.dataset.v; if (x) { st.perChi = x; aggiornaTipo(); anteprima(); } };
+  disegnaConsumi(); disegnaEtichette(); disegnaVoto(); aggiornaPaga(); aggiornaEsito(); aggiornaFine(); anteprima();
+  $("#r-paga").onclick = (e) => {
+    const x = e.target.closest(".scelta"); if (!x) return;
+    if (x.dataset.v) return toccaPaga(x.dataset.v);
+    st.comune = !st.comune;                          // "Tutti": di nuovo = torna a chi la registra
+    st.paga = new Set(st.comune ? sociAttivi().map((p) => p.nome) : [io.nome]);
+    aggiornaPaga(); anteprima();
+  };
+  $("#r-altri").onchange = (e) => { $("#r-dest").hidden = !e.target.checked; if (e.target.checked) $("#r-dest").focus(); };
   $("#r-chi").onclick = (e) => { const x = e.target.closest(".scelta")?.dataset.v; if (x) { st.chi = x; scegli("r-chi", x); anteprima(); } };
   $("#r-esito").onclick = (e) => { const x = e.target.closest(".scelta")?.dataset.v; if (x) { st.esito = x; aggiornaEsito(); } };
   $("#r-voto").onclick = (e) => { const x = Number(e.target.closest("[data-v]")?.dataset.v); if (x) { voto = voto === x ? null : x; disegnaVoto(); } };
@@ -280,7 +306,7 @@ async function registra() {
       const metti = (sel, v) => { if (v !== undefined && v !== null && $(sel)) $(sel).value = String(v); };
       metti("#t-piatto", t.piatto); metti("#t-ugd", t.ugello_diametro); metti("#t-layer", t.layer_mm ? String(t.layer_mm).replace(".", ",") : null);
       metti("#t-inf", t.riempimento_pct); metti("#t-inft", t.riempimento_tipo); metti("#t-sup", t.supporti); metti("#t-prof", t.profilo);
-      metti("#t-piatti", t.piatti); metti("#t-tu", t.temp_ugello); metti("#t-tp", t.temp_piatto);
+      metti("#t-piatti", t.piatti); metti("#t-tu", t.temp_ugello); metti("#t-tp", t.temp_piatto); metti("#t-ugl", t.ugello_lato);
       $("#r-tecnica").open = true;
     };
     const aggiornaPulsanti = () => {
@@ -290,7 +316,7 @@ async function registra() {
         : s.length === 1 || unisci ? `<button type="button" class="primario" id="r-3mf-compila">Compila la scheda con ${s.length === 1 ? "il piatto " + s[0] : `i ${s.length} piatti`}</button>
             <p class="minimo tenue">Poi controlli e salvi come stampa o come bozza.</p>`
         : scheda ? '<p class="minimo tenue">In una bozza già salvata si compila un piatto solo, oppure si uniscono.</p>'
-        : `<p class="minimo tenue">Una scheda per piatto: ${s.length} stampe, ognuna con il suo tempo, i suoi grammi e la sua anteprima. Chi stampa, data e "per chi è" vengono dal modulo qui sotto.</p>
+        : `<p class="minimo tenue">Una scheda per piatto: ${s.length} stampe, ognuna con il suo tempo, i suoi grammi e la sua anteprima. Chi la paga, data e "è un regalo" vengono dal modulo qui sotto.</p>
            <div class="griglia2"><button type="button" class="primario" id="r-3mf-salva">Salva ${s.length} stampe</button><button type="button" id="r-3mf-bozze">Salva ${s.length} bozze</button></div>`;
     };
     const disegnaPiatti = () => {
@@ -306,7 +332,7 @@ async function registra() {
               <label class="spunta"><input type="checkbox" data-piatto="${p.indice}" ${a.piatti.length === 1 ? "checked" : ""}> <b>Piatto ${p.indice}${p.nome ? " · " + esc(p.nome) : ""}</b></label>
               <div class="minimo tenue">${p.oggetti.map(esc).join(", ")}</div>
               <div class="minimo">${p.secondi ? fmtDurata(p.secondi / 3600) : "tempo non indicato"} · ${fmtG(p.grammi)} g${p.supporti ? " · con supporti" : ""}</div>
-              ${p.filamenti.map((f, k) => `<div class="riga filamento-3mf"><span class="punto" style="background:${coloreValido(f.colore)}"></span><span class="minimo nowrap">${esc(f.tipo)} ${fmtG(f.grammi)} g</span>
+              ${p.filamenti.map((f, k) => `<div class="riga filamento-3mf"><span class="punto" style="background:${coloreValido(f.colore)}"></span><span class="minimo nowrap">${esc(f.tipo)} ${fmtG(f.grammi)} g${f.ugello ? ` · ${f.ugello === "sinistro" ? "sx" : "dx"}` : ""}</span>
                 <select data-p="${p.indice}" data-f="${k}" aria-label="Bobina per ${esc(f.tipo)} del piatto ${p.indice}">${opzBobine(f.proposta?.bobina_id)}</select></div>
                 ${f.proposta && !f.proposta.stesso_materiale ? `<div class="minimo debito">Nessuna bobina ${esc(f.tipo)} nel magazzino: scegli tu quale usare.</div>` : ""}`).join("")}
             </div></div>`).join("")}</div>
@@ -427,7 +453,7 @@ async function registra() {
     $("#r-annulla").onclick = () => { location.hash = `#/stampa/${encodeURIComponent(modifica.id)}`; };
   } else if (bozza) {
     $("#r-bozza").onclick = (e) => invia(e.target, true, () => "Bozza aggiornata");
-    $("#r-conferma").onclick = async () => dialogo("È stata stampata?", `<p class="piccolo">Controlla che grammi, ore ed esito siano quelli <b>reali</b>: la stampa diventa definitiva, la vedono tutti ed entra nei conti${st.perChi === "comune" ? " (divisa in parti uguali)" : ""}.</p>${righeAvvisi(await avvisiGrammi())}`,
+    $("#r-conferma").onclick = async () => dialogo("È stata stampata?", `<p class="piccolo">Controlla che grammi, ore ed esito siano quelli <b>reali</b>: la stampa diventa definitiva, la vedono tutti ed entra nei conti${inPiu() ? " (divisa in parti uguali)" : ""}.</p>${righeAvvisi(await avvisiGrammi())}`,
       async () => { await invia($("#r-conferma"), false, (r) => `Stampa confermata: ${eur(r.costo.totale)}`, (r) => `#/stampa/${encodeURIComponent(r.id)}`); }, "Sì, stampata");
     $("#r-elimina-bozza").onclick = () => dialogo("Eliminare la bozza?", '<p class="piccolo">È solo una simulazione: sparisce senza lasciare traccia.</p>',
       async () => { await api("DELETE", `/stampe/${encodeURIComponent(bozza.id)}`); avviso("Bozza eliminata"); location.hash = "#/home"; }, "Elimina");

@@ -47,9 +47,11 @@ class Stampa:
     esito: str = "riuscita"
     descrizione: str = ""
     comune: bool = False       # oggetto per tutti (es. pezzi per la stampante): costo diviso tra i soci
+    soci: tuple = ()           # tra chi si divide (es. un regalo fatto in due); vuoto = tutti se è comune, se no `chi`
 
     def __post_init__(self):
         object.__setattr__(self, "ore", _dec(self.ore))
+        object.__setattr__(self, "soci", () if self.comune else tuple(dict.fromkeys(self.soci or ())))
         object.__setattr__(self, "consumi", {k: _dec(v) for k, v in self.consumi.items()})
         if self.esito not in ESITI:
             raise ValueError(f"Stampa {self.id}: esito '{self.esito}' non valido {ESITI}")
@@ -161,6 +163,9 @@ class Dati:
         for s in self.stampe:
             if s.chi not in persone:
                 raise ValueError(f"Stampa {s.id}: '{s.chi}' non è un socio")
+            for p in s.soci:
+                if p not in persone:
+                    raise ValueError(f"Stampa {s.id}: '{p}' non è un socio")
             for bid in s.consumi:
                 if bid not in ids:
                     raise ValueError(f"Stampa {s.id}: bobina '{bid}' sconosciuta")

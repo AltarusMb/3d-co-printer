@@ -196,8 +196,8 @@ def monta(app, nucleo) -> None:
                           (u["nome"], ora.isoformat(timespec="minutes"),
                            (ora - timedelta(days=GIORNI_DA_REGISTRARE)).isoformat(timespec="minutes"))).fetchall()
         senza = [p for p in righe if not c.execute(
-            "SELECT 1 FROM stampe WHERE bozza = 0 AND (chi = ? OR creata_da = ?) AND substr(data, 1, 10) BETWEEN ? AND ?",
-            (u["nome"], u["nome"], p["inizio"][:10], p["fine"][:10])).fetchone()]
+            "SELECT 1 FROM stampe WHERE bozza = 0 AND (chi = ? OR creata_da = ? OR EXISTS (SELECT 1 FROM json_each(stampe.soci) WHERE value = ?)) AND substr(data, 1, 10) BETWEEN ? AND ?",
+            (u["nome"], u["nome"], u["nome"], p["inizio"][:10], p["fine"][:10])).fetchone()]
         out = _prenotazioni_json(c, senza)
         for p in out:                               # la bozza collegata serve solo se esiste ancora
             if p.get("bozza_id") and not c.execute("SELECT 1 FROM stampe WHERE id = ? AND bozza = 1 AND creata_da = ?",

@@ -70,7 +70,7 @@ ok('Bobina di tutti in quattro: "diviso tra gli altri 3"', (await g.textContent(
 await salva(g);
 const nero=(await api(g,'/bobine')).bobine.find(x=>x.colore_nome==='Nero');
 ok('Giulia: salva la bobina pagata da tutti', !!nero && nero.societa, g.errori.join(' | '));
-await vai(h,'registra'); ok('Hamid (gestore): può registrare per tutti e quattro', (await h.$$('#r-chi .scelta')).length===4);
+await vai(h,'registra'); ok('Hamid (gestore): può registrare per tutti e quattro', (await h.$$('#r-paga [data-v]')).length===4 && (await h.$$('#r-chi .scelta')).length===4);
 await h.fill('[data-campo=grammi]','100'); await h.fill('#r-desc','Gancio di Hamid'); await h.fill('#r-data',ieri); await h.waitForTimeout(900);
 ok('Costo in quattro: "un quarto a ciascuno degli altri" e valuta CHF', (await h.textContent('#r-costo')).includes('un quarto a ciascuno degli altri') && (await h.textContent('#r-costo')).includes('CHF'));
 await h.tap('#r-salva'); await h.waitForTimeout(1500);
@@ -90,7 +90,7 @@ const m=await nuovaPagina();
 await m.goto(linkMarta); await m.waitForTimeout(1200);
 await m.fill('#inv-pw','password-di-marta'); await m.fill('#inv-pw2','password-di-marta'); await m.tap('#f-invito button[type=submit]'); await m.waitForTimeout(2000);
 ok('Marta: entra dal link', (await api(m,'/me')).nome==='Marta', m.errori.join(' | '));
-await vai(m,'registra'); ok('Marta: in "Chi stampa" c\'è solo lei', (await m.$$eval('#r-chi .scelta',e=>e.map(x=>x.dataset.v))).join(',')==='Marta');
+await vai(m,'registra'); ok('Marta: parte da lei sola', (await m.$$eval('#r-paga [aria-pressed=true]',e=>e.map(x=>x.dataset.v))).join(',')==='Marta');
 ok('Marta non è amministratrice: niente sezione Soci', (await vai(m,'impostazioni'), !(await m.$('#i-soci'))));
 // spesa di oggi in parti uguali: in cinque
 ok('Spesa di oggi divisa in cinque', (await posta(g,'/spese',{importo:'10',descrizione:'Colla',ripartizione:'uguale'})).stato===201 && (await api(g,'/conti')).saldi.Marta==='-2.00');
@@ -100,7 +100,7 @@ await vai(g,'impostazioni'); await g.tap('[data-socio-azioni="Luca"]'); await g.
 await g.tap('#dialogo-form [data-az=esce]'); await g.waitForTimeout(400); await g.fill('#so-giorno',ieri); await salva(g);   // ultimo giorno: ieri
 soci=await api(g,'/persone');
 ok('Giulia: fa uscire Luca (resta nei conti)', soci.find(p=>p.nome==='Luca').attivo===false && (await api(g,'/conti')).saldi.Luca!==undefined, g.errori.join(' | '));
-await vai(g,'registra'); ok('Luca non si sceglie più per le stampe nuove', (await g.$$eval('#r-chi .scelta',e=>e.map(x=>x.dataset.v))).join(',')==='Giulia,Hamid,Irene,Marta');
+await vai(g,'registra'); ok('Luca non si sceglie più per le stampe nuove', (await g.$$eval('#r-paga [data-v]',e=>e.map(x=>x.dataset.v))).join(',')==='Giulia,Hamid,Irene,Marta');
 await vai(g,'impostazioni'); await g.tap('[data-socio-azioni="Hamid"]'); await g.waitForTimeout(400);
 g.atteso=(r)=>r.status()===409;
 await g.tap('#dialogo-form [data-az=esce]'); await g.waitForTimeout(400); await salva(g);

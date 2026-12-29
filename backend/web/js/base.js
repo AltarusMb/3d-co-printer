@@ -14,6 +14,7 @@ const decimale = (v, etichetta) => {
   if (!/^\d+(\.\d+)?$/.test(t)) throw new Error(`${etichetta}: scrivi un numero, es. 22,50`);
   return t;
 };
+const conVirgola = (v) => String(v ?? "").replace(".", ",");      // un numero del server dentro un campo da modificare
 const intero = (v, etichetta) => String(Math.round(Number(decimale(v, etichetta))));
 // grammi all'italiana: 144,36 g (fino a due decimali, senza zeri inutili)
 const fmtG = (v) => num(v).toLocaleString("it-IT", { maximumFractionDigits: 2 });
@@ -38,6 +39,11 @@ let persone = [];         // [{nome, colore, admin, attivo, dal, al…}]: tutti,
 // nell'elenco, perché è già scritto nel dato che si sta correggendo.
 const sociAttivi = (anche) => persone.filter((p) => p.attivo !== false || p.nome === anche);
 const coloreDi = (nome) => { const c = persone.find((p) => p.nome === nome)?.colore || "#888888"; return /^#[0-9a-fA-F]{6}$/.test(c) ? c : "#888888"; };
+// Stampa divisa tra alcuni soci (1.3.0): "Anna + Bruno", e un pallino con i colori di tutti e due.
+const nomeStampa = (s) => ((s.soci || []).length ? s.soci.join(" + ") : s.chi);
+const elencoNomi = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}`);
+const coloreStampa = (s) => { const n = (s.soci || []).length; return n ? `linear-gradient(90deg, ${s.soci.map((p, i) => `${coloreDi(p)} ${i * 100 / n}% ${(i + 1) * 100 / n}%`).join(", ")})` : coloreDi(s.chi); };
+const lanciataDaAltri = (s) => s.comune || ((s.soci || []).length > 0 && !s.soci.includes(s.chi));
 const iniziali = (n) => esc(n.slice(0, 3));
 const coloreValido = (c, alt = "#B9AC9C") => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : alt);
 

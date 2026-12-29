@@ -1,7 +1,7 @@
 """Conti: spese, pagamenti, chi ha comprato cosa, saldi ed estratto conto, statistiche."""
 from __future__ import annotations
 
-from conti_stampante import costo_stampa, euro, grammi_rimasti, pareggio, saldi, serve_pareggio
+from conti_stampante import chi_paga, costo_stampa, euro, grammi_rimasti, pareggio, saldi, serve_pareggio
 import json
 from datetime import date, timedelta
 from decimal import Decimal
@@ -329,7 +329,7 @@ def monta(app, nucleo) -> None:
                 continue
             costi[st.id] = costo_stampa(st, b, carica_regole(c, st.data))
             fil, cor = _costo_esatto(c, st, b)
-            tra_chi = regole.attivi(st.data) if st.comune else (st.chi,)      # stampa comune: i soci di quel giorno
+            tra_chi = chi_paga(st, regole)                  # comune: i soci di quel giorno; divisa: quelli scelti
             for p in tra_chi:
                 if p in usato:
                     usato[p]["filamento"] += fil / len(tra_chi)
@@ -376,11 +376,15 @@ def monta(app, nucleo) -> None:
             else:
                 tipo, titolo, chi = "corrente", "Corrente a forfait", regole.ospite
             e = eventi.setdefault(m.rif, {"rif": m.rif, "data": m.data.isoformat(), "tipo": tipo, "titolo": titolo, "chi": chi,
-                                          "comune": bool(tipo == "stampa" and stampe[m.rif].comune), "righe": {}})
+                                          "comune": bool(tipo == "stampa" and stampe[m.rif].comune),
+                                          "soci": list(stampe[m.rif].soci) if tipo == "stampa" else [], "righe": {}})
             k = (m.debitore, m.creditore, m.causale)
             e["righe"][k] = e["righe"].get(k, Decimal(0)) + m.importo
+        # nello stesso giorno contano l'ora d'inizio o, se manca, quella della registrazione (se fatta quel giorno)
+        momenti = {r["id"]: r["ora_inizio"] or (r["creata"][11:16] if r["creata"][:10] == r["data"] else "")
+                   for r in c.execute("SELECT id, data, ora_inizio, creata FROM stampe")}
         estratto = []
-        for e in sorted(eventi.values(), key=lambda x: (x["data"], x["rif"]), reverse=True):
+        for e in sorted(eventi.values(), key=lambda x: (x["data"], momenti.get(x["rif"], ""), x["rif"]), reverse=True):
             righe = [{"debitore": d, "creditore": cr, "causale": ca, "importo": eur(v)} for (d, cr, ca), v in _quadra_per_causale(e["righe"]).items()]
             extra = {}
             if e["tipo"] == "stampa":
@@ -432,10 +436,11 @@ def monta(app, nucleo) -> None:
             fil, cor = _costo_esatto(c, s, b)
             g = sum(s.consumi.values(), D(0))
             tot["ore"] += s.ore; tot["grammi"] += g; tot["filamento"] += fil; tot["corrente"] += cor
-            k = "Comuni" if s.comune else s.chi
-            if k in per_socio:
-                v = per_socio[k]
-                v["stampe"] += 1; v["ore"] += s.ore; v["grammi"] += g; v["costo"] += fil + cor
+            # divisa tra alcuni soci: la stampa conta per ognuno di loro, ore grammi e costo per la sua parte
+            nomi = ("Comuni",) if s.comune else s.soci or (s.chi,)
+            for k in (x for x in nomi if x in per_socio):
+                v, q = per_socio[k], len(nomi)
+                v["stampe"] += 1; v["ore"] += s.ore / q; v["grammi"] += g / q; v["costo"] += (fil + cor) / q
                 v["fallite"] += s.esito in ("fallita", "parziale")
             for bid, gr in s.consumi.items():
                 per_bobina[bid] = per_bobina.get(bid, D(0)) + gr
@@ -453,6 +458,19 @@ def monta(app, nucleo) -> None:
         giorno_top = max(per_giorno.items(), key=lambda x: (x[1], x[0]), default=None)
         fallite = sum(1 for s in stampe if s.esito in ("fallita", "parziale"))
         ore_macchina = sum((s.ore for s in dati.stampe), D(0))
+        # per ugello (1.2.0): dalla scheda tecnica; una stampa con entrambi gli ugelli conta le sue ore per tutti e due
+        lato = {}
+        for r in c.execute("SELECT id, tecnica FROM stampe WHERE bozza = 0"):
+            try:
+                lato[r["id"]] = (json.loads(r["tecnica"]) if r["tecnica"] else {}).get("ugello_lato")
+            except ValueError:
+                lato[r["id"]] = None
+        per_ugello = {k: {"ugello": k, "stampe": 0, "ore": D(0)} for k in ("sinistro", "destro", "non_indicato")}
+        for s in dati.stampe:
+            v = lato.get(s.id)
+            for k in (("sinistro", "destro") if v == "entrambi" else (v,) if v in ("sinistro", "destro") else ("non_indicato",)):
+                per_ugello[k]["stampe"] += 1
+                per_ugello[k]["ore"] += s.ore
         allegati = c.execute("SELECT count(*), coalesce(sum(dimensione), 0) FROM allegati WHERE completo = 1").fetchone()
         ore_txt = lambda x: str(x.quantize(D("0.01")))
         return {
@@ -474,8 +492,10 @@ def monta(app, nucleo) -> None:
             "curiosita": {"piu_lunga": {"id": lunga.id, "descrizione": lunga.descrizione, "ore": ore_txt(lunga.ore), "chi": lunga.chi} if lunga else None,
                           "durata_media": ore_txt(tot["ore"] / len(stampe)) if stampe else None,
                           "giorno_top": {"data": giorno_top[0].isoformat(), "stampe": giorno_top[1]} if giorno_top else None,
-                          "comuni": sum(1 for s in stampe if s.comune), "personali": sum(1 for s in stampe if not s.comune)},
-            "macchina": {"ore_totali": ore_txt(ore_macchina), "stampe_totali": len(dati.stampe)},
+                          "comuni": sum(1 for s in stampe if s.comune), "condivise": sum(1 for s in stampe if s.soci),
+                          "personali": sum(1 for s in stampe if not s.comune and not s.soci)},
+            "macchina": {"ore_totali": ore_txt(ore_macchina), "stampe_totali": len(dati.stampe),
+                         "per_ugello": [{**v, "ore": ore_txt(v["ore"])} for v in per_ugello.values()]},
             "file": {"numero": allegati[0], "byte": allegati[1]},
         }
 
@@ -571,7 +591,7 @@ def monta(app, nucleo) -> None:
             ("• Filamento di una stampa = grammi × prezzo al grammo della bobina (prezzo ÷ grammi della bobina). Foglio Stampe, colonna I.", None),
             ("• Corrente di una stampa = ore × potenza della stampante (kW) × prezzo della corrente (€/kWh), con le regole valide quel giorno. Colonna M.", None),
             ("• Il filamento lo rimborsa chi stampa a chi ha comprato la bobina; una bobina pagata da tutti, ai soci di allora in parti uguali.", None),
-            ("• La corrente va a chi ospita la stampante. Una stampa per tutti si divide tra i soci di quel giorno.", None),
+            ("• La corrente va a chi ospita la stampante. Una stampa per tutti si divide tra i soci di quel giorno, una fatta in più soci tra loro.", None),
             ("• Le spese comuni si dividono in parti uguali, in base alle ore stampate, oppure le paga uno solo (foglio Spese).", None),
             ("• Ogni debito è una riga del foglio Movimenti: chi deve, a chi, quanto e perché. Un pagamento confermato è un debito al contrario.", None),
             ("• Saldo di ciascuno (foglio Saldi) = riporto della chiusura + quanto gli devono − quanto deve. La somma dei saldi è sempre zero.", None),
@@ -585,9 +605,9 @@ def monta(app, nucleo) -> None:
                 ws.cell(ws.max_row, 1).font = font
 
         # Stampe: una riga per bobina usata
-        ws = foglio("Stampe", ["Data", "Stampa", "Chi", "Per tutti", "Bobina", "Comprata da", "Grammi", "Prezzo al grammo",
+        ws = foglio("Stampe", ["Data", "Stampa", "Chi", "Divisa tra", "Bobina", "Comprata da", "Grammi", "Prezzo al grammo",
                                "Filamento", "Ore", "kW", "Prezzo kWh", "Corrente"],
-                    [11, 34, 12, 9, 26, 16, 9, 14, 13, 8, 7, 11, 12])
+                    [11, 34, 12, 20, 26, 16, 9, 14, 13, 8, 7, 11, 12])
         for s in sorted((s for s in dati.stampe if dentro(s.data)), key=lambda x: x.data):
             r_ = carica_regole(c, s.data)
             consumi = list(s.consumi.items()) or [(None, Decimal(0))]
@@ -595,7 +615,7 @@ def monta(app, nucleo) -> None:
                 bo = b.get(bid)
                 riga = ws.max_row + 1
                 da = ("Tutti" if bo and bo.societa else bo.pagata_da) if bo else ""
-                valori = [s.data, s.descrizione or "Stampa", s.chi, "sì" if s.comune else "", bo.nome if bo else "", da,
+                valori = [s.data, s.descrizione or "Stampa", s.chi, "tutti" if s.comune else ", ".join(s.soci), bo.nome if bo else "", da,
                           float(g), float(bo.prezzo_grammo) if bo else 0, f"=G{riga}*H{riga}"]
                 if i == 0:
                     kw, kwh = (float(r_.consumo_kw), float(r_.prezzo_kwh)) if r_.corrente == "ore" else (0, 0)

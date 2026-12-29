@@ -13,7 +13,7 @@ from fastapi import Depends, HTTPException
 from ..comune import nuovo_id
 from ..db import adesso, registra
 from ..schemi import StampaIn
-from ..servizi import carica_dati, carica_regole
+from ..servizi import carica_dati, carica_regole, soci_stampa
 
 
 def monta(app, nucleo) -> None:
@@ -21,6 +21,7 @@ def monta(app, nucleo) -> None:
 
     # --- stampe ---
     # Stampa comune: oggetto per tutti, costo diviso in parti uguali (motore, Stampa.comune).
+    # Stampa divisa tra alcuni soci (1.3.0): `soci` = chi la paga, in parti uguali; `chi` = chi l'ha lanciata.
     # Bozza: simulazione visibile solo a chi la crea; non entra nei conti né nei grammi finché non
     # si conferma "Stampata" (Specifiche/Decisioni_Stampe_0.7.md).
     # Scheda dettagliata e Archivio: Specifiche/Decisioni_Archivio_0.8.md.
@@ -31,6 +32,9 @@ def monta(app, nucleo) -> None:
     def _stampa_da_input(c, dati: StampaIn, u, sid="anteprima", riga=None) -> Stampa:
         """`riga` = la stampa che si sta modificando (None se è nuova): le sue bobine restano valide anche
         se nel frattempo sono esaurite, e resta valido il socio a cui era intestata."""
+        comune, soci = _soci_da_input(c, dati, u, riga)
+        if len(soci) == 1:                       # la paga uno solo: è una stampa sua, come sempre
+            dati, soci = dati.model_copy(update={"chi": soci[0]}), ()
         chi = controlla_socio(c, dati.chi or u["nome"], anche_ex=bool(riga) and riga["chi"] == (dati.chi or u["nome"]))
         # A nome di un altro socio registrano solo l'amministratore e il gestore della stampante, che ha la
         # macchina in casa e spesso lancia le stampe degli altri (0.10.1, nota di sviluppo del 19/11).
@@ -48,7 +52,23 @@ def monta(app, nucleo) -> None:
         consumi: dict = {}
         for cons in dati.consumi:
             consumi[cons.bobina_id] = consumi.get(cons.bobina_id, Decimal(0)) + cons.grammi
-        return Stampa(sid, dati.data or date.today(), chi, consumi, dati.ore, dati.esito, dati.descrizione, dati.comune)
+        return Stampa(sid, dati.data or date.today(), chi, consumi, dati.ore, dati.esito, dati.descrizione, comune, soci)
+
+    def _soci_da_input(c, dati: StampaIn, u, riga) -> tuple:
+        """(comune, tra chi si divide). Scelti tutti i soci di quel giorno = stampa comune."""
+        if dati.comune or not dati.soci:
+            return dati.comune, ()
+        gia = soci_stampa(riga) if riga and not riga["bozza"] else ()      # in una stampa già registrata restano validi
+        nomi = {controlla_socio(c, n, anche_ex=True) for n in dati.soci}
+        attivi = carica_regole(c, dati.data or date.today()).attivi(dati.data or date.today())
+        for n in nomi:
+            if len(nomi) > 1 and n not in attivi and n not in gia:
+                raise HTTPException(422, f"{n} non era socio il giorno di questa stampa")
+        if len(nomi) > 1 and u["nome"] not in nomi and not u["admin"] and u["nome"] != nucleo.gestore_attuale(c) and nomi != set(gia):
+            raise HTTPException(403, "Una stampa pagata solo da altri la registra uno di loro, il gestore della stampante o l'amministratore")
+        if len(nomi) > 1 and nomi == set(attivi):
+            return True, ()
+        return False, tuple(p for p in carica_regole(c).persone if p in nomi)
 
     def _scheda_da_input(dati: StampaIn) -> dict:
         """I campi descrittivi della scheda, pronti per il database."""
@@ -59,8 +79,8 @@ def monta(app, nucleo) -> None:
                 viste.add(e.lower()); etichette.append(e)
         tecnica = dati.tecnica.model_dump(exclude_none=True, mode="json") if dati.tecnica else {}
         testo = lambda v: (v or "").strip() or None
-        return {"ora_inizio": dati.ora_inizio, "per_altri": int(dati.per_altri and not dati.comune),
-                "destinatario": testo(dati.destinatario) if dati.per_altri and not dati.comune else None,
+        return {"ora_inizio": dati.ora_inizio, "per_altri": int(dati.per_altri),
+                "destinatario": testo(dati.destinatario) if dati.per_altri else None,
                 "tecnica": json.dumps(tecnica, ensure_ascii=False) if tecnica else None,
                 "note": testo(dati.note),
                 "motivo_fallimento": dati.motivo_fallimento if dati.esito in ("fallita", "parziale") else None,
@@ -68,7 +88,8 @@ def monta(app, nucleo) -> None:
                 "link_modello": testo(dati.link_modello), "autore_modello": testo(dati.autore_modello)}
 
     def _costo_json(costo: dict) -> dict:
-        return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in costo.items() if k != "dettaglio"} | {
+        return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in costo.items() if k not in ("dettaglio", "dovuti")} | {
+            "dovuti": {p: str(v) for p, v in costo.get("dovuti", {}).items()},
             "dettaglio": [{**d, "grammi": str(d["grammi"]), "valore": str(d["valore"])} for d in costo["dettaglio"]]}
 
     def _avvisi_grammi(c, st: Stampa) -> list:
@@ -87,16 +108,17 @@ def monta(app, nucleo) -> None:
 
     def _scrivi_stampa(c, sid: str, st: Stampa, u, bozza: bool, nuova: bool, scheda: dict, conferma: bool = False) -> None:
         campi = ", ".join(CAMPI_SCHEDA)
+        soci_db = json.dumps(st.soci, ensure_ascii=False) if st.soci else None
         valori_scheda = tuple(scheda[k] for k in CAMPI_SCHEDA)
         if nuova:
-            c.execute(f"INSERT INTO stampe(id, data, chi, ore, esito, descrizione, creata_da, creata, comune, bozza, confermata, {campi}) "
-                      f"VALUES (?,?,?,?,?,?,?,?,?,?,?,{','.join('?' * len(CAMPI_SCHEDA))})",
+            c.execute(f"INSERT INTO stampe(id, data, chi, ore, esito, descrizione, creata_da, creata, comune, soci, bozza, confermata, {campi}) "
+                      f"VALUES (?,?,?,?,?,?,?,?,?,?,?,?,{','.join('?' * len(CAMPI_SCHEDA))})",
                       (sid, st.data.isoformat(), st.chi, str(st.ore), st.esito, st.descrizione, u["nome"], adesso(),
-                       int(st.comune), int(bozza), None if bozza else adesso()) + valori_scheda)
+                       int(st.comune), soci_db, int(bozza), None if bozza else adesso()) + valori_scheda)
         else:
-            c.execute(f"UPDATE stampe SET data=?, chi=?, ore=?, esito=?, descrizione=?, comune=?, bozza=?, modificata=?, "
+            c.execute(f"UPDATE stampe SET data=?, chi=?, ore=?, esito=?, descrizione=?, comune=?, soci=?, bozza=?, modificata=?, "
                       f"{', '.join(k + '=?' for k in CAMPI_SCHEDA)} WHERE id=?",
-                      (st.data.isoformat(), st.chi, str(st.ore), st.esito, st.descrizione, int(st.comune), int(bozza),
+                      (st.data.isoformat(), st.chi, str(st.ore), st.esito, st.descrizione, int(st.comune), soci_db, int(bozza),
                        adesso()) + valori_scheda + (sid,))
             if conferma:                       # la bozza diventa definitiva adesso
                 c.execute("UPDATE stampe SET confermata = ? WHERE id = ?", (adesso(), sid))
@@ -116,11 +138,11 @@ def monta(app, nucleo) -> None:
         b, colori = bc
         consumi = {x["bobina_id"]: Decimal(x["grammi"]) for x in c.execute("SELECT * FROM consumi WHERE stampa_id = ?", (r["id"],))}
         st = Stampa(r["id"], date.fromisoformat(r["data"][:10]), r["chi"], consumi, Decimal(r["ore"]), r["esito"],
-                    r["descrizione"] or "", bool(r["comune"]))
+                    r["descrizione"] or "", bool(r["comune"]), soci_stampa(r))
         validi = bool(consumi) and all(k in b for k in consumi)
         d = {"id": r["id"], "data": r["data"][:10], "ora_inizio": r["ora_inizio"], "chi": r["chi"], "ore": r["ore"],
              "esito": r["esito"], "descrizione": r["descrizione"], "creata_da": r["creata_da"], "creata": r["creata"],
-             "modificata": r["modificata"], "comune": bool(r["comune"]), "bozza": bool(r["bozza"]),
+             "modificata": r["modificata"], "comune": bool(r["comune"]), "soci": list(st.soci), "bozza": bool(r["bozza"]),
              "per_altri": bool(r["per_altri"]), "destinatario": r["destinatario"], "voto": r["voto"],
              "etichette": json.loads(r["etichette"]) if r["etichette"] else [],
              "motivo_fallimento": r["motivo_fallimento"], "note": r["note"],
@@ -171,14 +193,14 @@ def monta(app, nucleo) -> None:
         return [_stampa_json(c, r, b) for r in
                 c.execute("SELECT * FROM stampe WHERE bozza = 1 AND creata_da = ? ORDER BY creata DESC", (u["nome"],)).fetchall()]
 
-    def _economia(c, data, chi, ore, comune, consumi) -> tuple:
+    def _economia(c, data, chi, ore, comune, soci, consumi) -> tuple:
         """Ciò che di una stampa conta nei conti (dopo una chiusura non cambia più)."""
-        return (str(data)[:10], chi, Decimal(str(ore)).normalize(), bool(comune),
+        return (str(data)[:10], chi, Decimal(str(ore)).normalize(), bool(comune), tuple(sorted(soci)),
                 tuple(sorted((k, Decimal(str(v)).normalize()) for k, v in consumi.items())))
 
     def _economia_salvata(c, r) -> tuple:
         consumi = {x["bobina_id"]: x["grammi"] for x in c.execute("SELECT * FROM consumi WHERE stampa_id = ?", (r["id"],))}
-        return _economia(c, r["data"], r["chi"], r["ore"], r["comune"], consumi)
+        return _economia(c, r["data"], r["chi"], r["ore"], r["comune"], soci_stampa(r), consumi)
 
     @app.post("/api/stampe", status_code=201)
     def nuova_stampa(dati: StampaIn, u=Depends(utente), c=Depends(db)):
@@ -190,7 +212,7 @@ def monta(app, nucleo) -> None:
         nucleo._collega_allegati(c, sid, dati.allegati, u, dati.piatto)
         costo = costo_stampa(st, carica_dati(c).bobine_per_id(), carica_regole(c, st.data))
         if not dati.bozza:                     # le bozze sono private: nel registro solo quando si confermano
-            registra(c, u["nome"], "nuova stampa", {"id": sid, "chi": st.chi, "comune": st.comune, "costo": costo["totale"]})
+            registra(c, u["nome"], "nuova stampa", {"id": sid, "chi": st.chi, "comune": st.comune, "soci": list(st.soci), "costo": costo["totale"]})
         return {"id": sid, "bozza": dati.bozza, "costo": _costo_json(costo), "avvisi": _avvisi_grammi(c, st)}
 
     @app.put("/api/stampe/{sid}")
@@ -209,18 +231,18 @@ def monta(app, nucleo) -> None:
         conferma = bool(r["bozza"]) and not dati.bozza
         if conferma:
             nucleo.richiedi_aperto(c, st.data, "stampe con quella data")
-        elif not r["bozza"] and _economia_salvata(c, r) != _economia(c, st.data, st.chi, st.ore, st.comune, st.consumi):
+        elif not r["bozza"] and _economia_salvata(c, r) != _economia(c, st.data, st.chi, st.ore, st.comune, st.soci, st.consumi):
             nucleo.richiedi_aperto(c, min(date.fromisoformat(r["data"][:10]), st.data),
                                    "grammi, bobine, ore, data e chi di questa stampa (note, voto e foto sì)")
         _scrivi_stampa(c, sid, st, u, dati.bozza, nuova=False, scheda=_scheda_da_input(dati), conferma=conferma)
         nucleo._collega_allegati(c, sid, dati.allegati, u, dati.piatto)
         costo = costo_stampa(st, carica_dati(c).bobine_per_id(), carica_regole(c, st.data))
         if conferma:
-            registra(c, u["nome"], "nuova stampa", {"id": sid, "chi": st.chi, "comune": st.comune,
+            registra(c, u["nome"], "nuova stampa", {"id": sid, "chi": st.chi, "comune": st.comune, "soci": list(st.soci),
                                                     "costo": costo["totale"], "da_bozza": True})
         elif not r["bozza"]:
             dopo = _stampa_json(c, c.execute("SELECT * FROM stampe WHERE id = ?", (sid,)).fetchone(), _bobine_e_colori(c))
-            chiavi = ("data", "ora_inizio", "chi", "ore", "esito", "descrizione", "comune", "per_altri", "destinatario",
+            chiavi = ("data", "ora_inizio", "chi", "ore", "esito", "descrizione", "comune", "soci", "per_altri", "destinatario",
                       "consumi", "tecnica", "note", "motivo_fallimento", "voto", "etichette", "link_modello", "autore_modello")
             diff = {k: {"prima": prima[k], "dopo": dopo[k]} for k in chiavi if prima[k] != dopo[k]}
             if diff:
@@ -252,11 +274,14 @@ def monta(app, nucleo) -> None:
         consumi = [x for x in c.execute("SELECT * FROM consumi WHERE stampa_id = ?", (sid,)) if x["bobina_id"] in attive]
         if not consumi:
             raise HTTPException(409, "Le bobine di questa stampa non sono più nel magazzino attivo")
+        # chi la rifà resta tra chi la paga solo se c'era: se no la bozza è sua, e la divide lui come vuole
+        gruppo = soci_stampa(r)
+        soci = r["soci"] if u["nome"] in gruppo and set(gruppo) <= set(carica_regole(c).attivi(date.today())) else None
         nuova = nuovo_id("st")
         c.execute("INSERT INTO stampe(id, data, chi, ore, esito, descrizione, creata_da, creata, comune, bozza, per_altri, destinatario, "
-                  "tecnica, etichette, link_modello, autore_modello) VALUES (?,?,?,?, 'riuscita', ?,?,?,?,1,?,?,?,?,?,?)",
+                  "tecnica, etichette, link_modello, autore_modello, soci) VALUES (?,?,?,?, 'riuscita', ?,?,?,?,1,?,?,?,?,?,?,?)",
                   (nuova, date.today().isoformat(), u["nome"], r["ore"], r["descrizione"], u["nome"], adesso(), r["comune"],
-                   r["per_altri"], r["destinatario"], r["tecnica"], r["etichette"], r["link_modello"], r["autore_modello"]))
+                   r["per_altri"], r["destinatario"], r["tecnica"], r["etichette"], r["link_modello"], r["autore_modello"], soci))
         for x in consumi:
             c.execute("INSERT INTO consumi(stampa_id, bobina_id, grammi) VALUES (?,?,?)", (nuova, x["bobina_id"], x["grammi"]))
         modelli = [a["id"] for a in nucleo._allegati_di(c, sid) if a["tipo"] == "modello"]

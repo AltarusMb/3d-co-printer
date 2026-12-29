@@ -23,7 +23,7 @@ async function impostazioni() {
     ${io.admin ? `
       <form class="carta" id="f-regole" style="display:flex;flex-direction:column;gap:14px">
         <div class="campo"><label for="i-ospite">Chi ospita la stampante</label><select id="i-ospite" name="ospite">${sociAttivi(r.ospite).map((p) => `<option ${p.nome === r.ospite ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>
-        <div class="campo"><label for="i-kwh">Costo corrente ${esc(aspetto.valuta)}/kWh</label><input id="i-kwh" name="prezzo_kwh" type="text" min="0" max="5" step="0.001" inputmode="decimal" value="${esc(r.prezzo_kwh)}" required></div>
+        <div class="campo"><label for="i-kwh">Costo corrente ${esc(aspetto.valuta)}/kWh</label><input id="i-kwh" name="prezzo_kwh" type="text" min="0" max="5" step="0.001" inputmode="decimal" value="${esc(conVirgola(r.prezzo_kwh))}" required></div>
         <p class="minimo tenue">Il costo totale per kWh della bolletta di chi ospita (energia + oneri + tasse).</p>
         <fieldset class="consumo-box">
           <legend>Consumo della stampante</legend>
@@ -42,10 +42,10 @@ async function impostazioni() {
             una stampa intera, compreso il riscaldamento del piatto e della camera.</p>
         </fieldset>
         <div class="campo"><label for="i-corrente">Rimborso della corrente</label>${sel("corrente", VOCI_CORRENTE, r.corrente)}</div>
-        <div class="campo" id="c-forfait" ${r.corrente === "forfait" ? "" : "hidden"}><label for="i-forfait">Forfait mensile totale (${esc(aspetto.valuta)})</label><input id="i-forfait" name="forfait_mensile" type="text" min="0" step="0.01" value="${esc(r.forfait_mensile)}"></div>
+        <div class="campo" id="c-forfait" ${r.corrente === "forfait" ? "" : "hidden"}><label for="i-forfait">Forfait mensile totale (${esc(aspetto.valuta)})</label><input id="i-forfait" name="forfait_mensile" type="text" min="0" step="0.01" value="${esc(conVirgola(r.forfait_mensile))}"></div>
         <div class="campo"><label for="i-bobine_comuni">Bobine comuni</label>${sel("bobine_comuni", VOCI_BOBINE, r.bobine_comuni)}</div>
         <div class="campo"><label for="i-ripartizione_spese">Ricambi e spese comuni</label>${sel("ripartizione_spese", VOCI_SPESE, r.ripartizione_spese)}</div>
-        <div class="campo"><label for="i-soglia">Soglia per pareggiare (${esc(aspetto.valuta)})</label><input id="i-soglia" name="soglia_pareggio" type="text" min="0" step="1" value="${esc(r.soglia_pareggio)}"></div>
+        <div class="campo"><label for="i-soglia">Soglia per pareggiare (${esc(aspetto.valuta)})</label><input id="i-soglia" name="soglia_pareggio" type="text" min="0" step="1" value="${esc(conVirgola(r.soglia_pareggio))}"></div>
         <div class="campo"><label for="i-dal">Valide dal</label><input id="i-dal" name="valide_dal" type="date" value="${oggi()}" required></div>
         <p class="minimo tenue">Le stampe e le spese prima di questa data restano calcolate con le regole di allora: cambiare tariffa non riscrive i conti passati.</p>
         <button class="primario pieno" type="submit">Salva le regole</button>

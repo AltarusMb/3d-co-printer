@@ -30,7 +30,7 @@ window.addEventListener("hashchange", vai);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // Versione di questo file: se il server è più nuovo, il telefono sta usando una copia vecchia
 // (cache del browser o di Cloudflare) e la si ricarica una volta da zero.
-const VERSIONE_APP = "1.1.2";
+const VERSIONE_APP = "1.4.0";
 async function controllaVersione() {
   const pronto = caricaAspetto();             // insieme alla versione; lo si aspetta prima di disegnare
   try {

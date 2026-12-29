@@ -89,6 +89,14 @@ elif fase == "nuove":
     ok(c[admin].put(f"/api/posti/{primo}", json={"nome": "Sinistra"}))
     caricabile = next(x for x in ok(c[admin].get("/api/bobine"))["bobine"] if x["caricabile"])
     ok(c[pos["gestore"]].put(f"/api/posizioni/{primo}", json={"materiale_id": caricabile["id"]}))
+    # 1.2.0: secondo AMS e una posizione smontata (la versione precedente la mostra ancora, ma si apre)
+    ok(c[admin].post("/api/posti/ams"))
+    est = next(x for x in ok(c[admin].get("/api/posizioni"))["slot"] if x["slot"] != "Sinistra" and x["materiale"] is None)
+    ok(c[admin].post(f"/api/posti/{est['id']}/montato", json={"montato": False}))
+    # 1.3.0: divisa tra due soci. In bozza: una definitiva cambierebbe i saldi, perché la versione precedente non
+    # conosce la colonna `soci` e la mette tutta a carico di `chi` (limite noto, SVILUPPO.md §8)
+    ok(c[a].post("/api/stampe", json={"consumi": [{"bobina_id": attive[0]["id"], "grammi": "10"}], "ore": "1", "descrizione": "In due",
+                                      "soci": [a, admin], "bozza": True}))
 
 # stato: tutte le pagine principali devono rispondere, con qualunque socio
 for n in nomi:

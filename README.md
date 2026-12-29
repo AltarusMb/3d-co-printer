@@ -25,6 +25,9 @@ what happens *between* the people who share it.
 - **Print archive.** Every print with its spools, grams, time, outcome, notes, rating, tags, photos, videos and
   3D files. Bambu Studio `.gcode.3mf` files can be read to pre-fill a print (plates, grams, time).
   Drafts let you simulate a print's cost before confirming it.
+- **3D viewer.** Look at a `.3mf` in the browser, on a phone too: projects show the original shape, sliced
+  `.gcode.3mf` files are rebuilt from the toolpath, with filament colours, size and a **layer-by-layer** slider.
+  A file on your device can be viewed without uploading it. No external libraries or services.
 - **Bookings.** A calendar of who prints when (even over several days), with **quiet hours** set by whoever hosts
   the printer, and the materials each booking needs, so the person handling the printer can prepare them.
 - **Members.** A guided first start creates the group; new members join with a personal one-time invite link.
@@ -56,6 +59,7 @@ currency). Without HTTPS you must set `STAMPANTE_COOKIE_SECURE=0` first: see the
 | Filament from a spool paid by the group | the person printing | the other members, in equal parts |
 | Electricity | the person printing | whoever hosts the printer |
 | A print "for everyone" | split among the members of that day | as above |
+| A print shared by some members (e.g. a gift made by two) | split equally among them | as above |
 | Shared expenses | equally, by hours printed, or one person | whoever paid |
 
 Rules are stored with the date they start from, so changing the price of electricity never changes past prints.

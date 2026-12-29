@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 from conti_stampante import (
     Bobina, Stampa, Spesa, Pagamento, Regole, Dati,
-    euro, costo_stampa, movimenti, saldi, pareggio, serve_pareggio,
+    euro, costo_stampa, chi_paga, movimenti, saldi, pareggio, serve_pareggio,
     grammi_rimasti, valore_magazzino_comune, valore_quota,
 )
 
@@ -90,6 +90,62 @@ class TestStampaComune(unittest.TestCase):
         self.assertEqual([(m.debitore, m.importo) for m in mov], [("Anna", D("30"))])   # Carla 0 ore di uso proprio
 
 
+class TestStampaTraAlcuniSoci(unittest.TestCase):
+    """1.3.0: una stampa si divide tra i soci scelti (es. un regalo fatto in due). 3,00 € di filamento, 0,42 di corrente."""
+    def conti(self, bobine, s, **kw):
+        s_ = saldi(movimenti(Dati(bobine=bobine, stampe=[s]), regole(**kw)), SOCI)
+        self.assertEqual(tot(s_), 0)
+        return s_
+
+    def stampa(self, bid="b", chi="Anna", soci=("Anna", "Carla")):
+        return Stampa("s1", date(2026, 12, 20), chi, {bid: 100}, "4", soci=soci)
+
+    def bobina(self, di="Bruno", **kw):
+        return Bobina("b", "PLA", "PLA", "30", 1000, pagata_da=di, data_acquisto=date(2026, 11, 1), **kw)
+
+    def test_a_meta_con_la_bobina_dell_ospite(self):
+        s, b = self.stampa(), self.bobina()
+        self.assertEqual(self.conti([b], s), {"Anna": D("-1.71"), "Bruno": D("3.42"), "Carla": D("-1.71")})
+        c = costo_stampa(s, {"b": b}, regole())
+        self.assertEqual((c["totale"], c["quota_a_testa"], c["soci"], c["tra"]), (D("3.42"), D("1.71"), 2, ["Anna", "Carla"]))
+        self.assertEqual((c["dovuti"], c["da_rimborsare"], c["comune"]), ({"Anna": D("1.71"), "Carla": D("1.71")}, D("1.71"), False))
+
+    def test_con_la_bobina_di_uno_dei_due(self):
+        # Carla rimborsa ad Anna mezza bobina; a Bruno va solo la corrente, metà per uno
+        self.assertEqual(self.conti([self.bobina("Anna")], self.stampa()), {"Anna": D("1.29"), "Bruno": D("0.42"), "Carla": D("-1.71")})
+
+    def test_con_la_bobina_pagata_da_tutti(self):
+        # a Bruno torna il suo terzo (1,00) più la corrente; tra Anna e Carla i debiti si annullano
+        s, b = self.stampa(), self.bobina(societa=True)
+        self.assertEqual(self.conti([b], s), {"Anna": D("-0.71"), "Bruno": D("1.42"), "Carla": D("-0.71")})
+        self.assertEqual({(m.debitore, m.creditore) for m in movimenti(Dati(bobine=[b], stampe=[s]), regole())}, {("Anna", "Bruno"), ("Carla", "Bruno")})
+
+    def test_chi_la_lancia_puo_non_pagarla(self):
+        s, b = self.stampa(chi="Bruno"), self.bobina()
+        self.assertEqual(self.conti([b], s), {"Anna": D("-1.71"), "Bruno": D("3.42"), "Carla": D("-1.71")})
+        self.assertEqual(costo_stampa(s, {"b": b}, regole())["da_rimborsare"], D("0.00"))
+        self.assertEqual(chi_paga(s, regole()), ("Anna", "Carla"))
+
+    def test_bobine_gia_divise_all_acquisto(self):
+        mov = movimenti(Dati(bobine=[self.bobina()], stampe=[self.stampa()]), regole(bobine_comuni="parti_uguali"))
+        self.assertEqual({m.causale for m in mov if m.rif == "s1"}, {"corrente"})
+
+    def test_uno_solo_e_come_una_stampa_sua_e_tutti_come_la_comune(self):
+        for b in (self.bobina(), self.bobina("Anna"), self.bobina(societa=True)):
+            self.assertEqual(self.conti([b], self.stampa(soci=("Anna",))), self.conti([b], self.stampa(soci=())))
+            comune = Stampa("s1", date(2026, 12, 20), "Anna", {"b": 100}, "4", comune=True)
+            self.assertEqual(self.conti([b], self.stampa(soci=SOCI)), self.conti([b], comune))
+
+    def test_le_ore_contano_meta_per_uno_nelle_spese(self):
+        sola = Stampa("s2", date(2026, 12, 20), "Bruno", {"b": 1}, "2")
+        d = Dati(bobine=[self.bobina()], stampe=[self.stampa(), sola], spese=[Spesa("sp", date(2026, 12, 21), "Bruno", "30", "Ugello", "uso")])
+        self.assertEqual({m.debitore: m.importo for m in movimenti(d, regole()) if m.causale == "spesa"}, {"Anna": D("10"), "Carla": D("10")})
+
+    def test_nome_sconosciuto(self):
+        with self.assertRaises(ValueError):
+            Dati(bobine=[self.bobina()], stampe=[self.stampa(soci=("Anna", "Zoe"))]).verifica(regole())
+
+
 class TestMovimentiESaldi(unittest.TestCase):
     def dati(self):
         return Dati(bobine=bobine_base(), stampe=[
@@ -152,6 +208,15 @@ class TestRegoleAlternative(unittest.TestCase):
         for p, v in esatti.items():
             self.assertLessEqual(abs(s[p] - v), D("0.01"), p)
         self.assertEqual(tot(s), 0)
+
+    def test_stampa_comune_con_bobina_gia_divisa_all_acquisto(self):
+        r = regole(bobine_comuni="parti_uguali")
+        d = Dati(bobine=bobine_base(), stampe=[Stampa("s1", date(2026, 11, 2), "Anna", {"petg": 500}, "0", comune=True)])
+        self.assertEqual([m for m in movimenti(d, r) if m.rif == "s1"], [])      # il PETG è già stato diviso: non si ripaga
+        c = costo_stampa(d.stampe[0], d.bobine_per_id(), r)
+        self.assertEqual((c["da_rimborsare"], c["dettaglio"][0]["a"]), (D("0.00"), None))
+        d.stampe[0] = Stampa("s1", date(2026, 11, 2), "Anna", {"petg": 500}, "0", comune=True)
+        self.assertTrue([m for m in movimenti(d, regole()) if m.causale == "filamento"])     # "a consumo": come prima
 
     def test_corrente_forfait(self):
         r = regole(corrente="forfait", forfait_mensile="9")

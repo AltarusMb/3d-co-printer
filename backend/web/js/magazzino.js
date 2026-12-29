@@ -34,10 +34,24 @@ function casellaSlot(p, gestore) {
     <figcaption><b>${esc(p.slot)}</b><br>${b ? `${esc(b.nome)}<br><span class="${b.quasi_finita ? "debito" : "tenue"}">${fmtG(Math.round(num(b.grammi_rimasti)))} g</span>` : '<span class="tenue">Vuoto</span>'}</figcaption></figure>`;
 }
 
+// 1.2.0: le posizioni montate divise per gruppo (AMS 1, AMS 2, Esterno…), nell'ordine delle posizioni
+function gruppiDi(posti) {
+  const g = [];
+  for (const p of posti) {
+    const nome = p.gruppo || "";
+    const ultimo = g[g.length - 1];
+    if (ultimo && ultimo.nome === nome) ultimo.posti.push(p); else g.push({ nome, posti: [p] });
+  }
+  return g;
+}
+
 function sezioneStampante(pos) {
+  const gruppi = gruppiDi(pos.slot);
+  const conNomi = gruppi.some((g) => g.nome);
   return `<section><div class="riga tra"><h2>In stampante</h2>
       <span class="minimo tenue">${pos.sono_gestore ? "Tocca uno slot per cambiarlo" : `Li cambia ${esc(pos.gestore)}`}</span></div>
-    <div class="carta slot-griglia">${pos.slot.map((p) => casellaSlot(p, pos.sono_gestore)).join("")}</div></section>`;
+    <div class="carta pila gruppi-slot">${gruppi.map((g) => `<div class="gruppo-slot">${conNomi ? `<p class="etichetta-sezione">${esc(g.nome || "Altre")}</p>` : ""}
+      <div class="slot-griglia">${g.posti.map((p) => casellaSlot(p, pos.sono_gestore)).join("")}</div></div>`).join("")}</div></section>`;
 }
 
 // clic (o Invio) su uno slot: solo il gestore li vede attivi; il server controlla comunque
@@ -84,34 +98,64 @@ function dialogoSlot(slot, pos, poi) {
 
 function sezionePosti(pos) {
   if (!pos.puo_configurare) return "";
-  const n = pos.slot.length;
-  return `<div id="i-posti" style="margin-top:14px"><p class="etichetta-sezione">Posizioni della stampante</p>
-    <div class="lista">${pos.slot.map((p, i) => `<div class="riga"><div class="flex1"><b>${esc(p.slot)}</b>
-        <div class="minimo tenue">${p.materiale ? esc(p.materiale.nome) : "Vuota"}</div></div>
+  const tutte = pos.tutte || pos.slot;
+  const montate = tutte.filter((p) => p.montato).length;
+  const gruppi = gruppiDi(tutte);
+  const riga = (p, i) => `<div class="riga ${p.montato ? "" : "smontata"}"><div class="flex1"><b>${esc(p.slot)}</b>
+        <div class="minimo tenue">${p.montato ? (p.materiale ? esc(p.materiale.nome) : "Vuota") : "Smontata"}</div></div>
       <button type="button" class="chip" data-posto-su="${esc(p.id)}" aria-label="Sposta ${esc(p.slot)} in su" ${i === 0 ? "disabled" : ""}>↑</button>
-      <button type="button" class="chip" data-posto-giu="${esc(p.id)}" aria-label="Sposta ${esc(p.slot)} in giù" ${i === n - 1 ? "disabled" : ""}>↓</button>
-      <button type="button" class="chip" data-posto-nome="${esc(p.id)}">Rinomina</button>
-      ${p.materiale || n === 1 ? "" : `<button type="button" class="chip" data-posto-togli="${esc(p.id)}">Togli</button>`}</div>`).join("")}</div>
-    <button type="button" id="b-posto-nuovo" style="margin-top:8px">+ Aggiungi posizione</button>
-    <p class="minimo tenue" style="margin-top:6px">I posti dove si mettono le bobine nella stampante (es. AMS 1, Slot 2, Esterno). Cosa c'è dentro lo cambia il gestore dal Magazzino; una posizione si toglie solo se è vuota.</p></div>`;
+      <button type="button" class="chip" data-posto-giu="${esc(p.id)}" aria-label="Sposta ${esc(p.slot)} in giù" ${i === tutte.length - 1 ? "disabled" : ""}>↓</button>
+      <button type="button" class="chip" data-posto-nome="${esc(p.id)}">Modifica</button>
+      <button type="button" class="chip" data-posto-montato="${esc(p.id)}" data-v="${p.montato ? "0" : "1"}" ${p.montato && montate === 1 ? "disabled" : ""}>${p.montato ? "Smonta" : "Rimonta"}</button>
+      ${p.materiale || !p.montato || montate === 1 ? "" : `<button type="button" class="chip" data-posto-togli="${esc(p.id)}">Togli</button>`}</div>`;
+  let i = 0;
+  return `<div id="i-posti" style="margin-top:14px"><p class="etichetta-sezione">Posizioni della stampante</p>
+    ${gruppi.map((g) => {
+      const tutteSmontate = g.posti.every((p) => !p.montato);
+      return `<div class="gruppo-posti">${g.nome ? `<div class="riga tra" style="margin:10px 0 4px"><b class="piccolo">${esc(g.nome)}</b>
+        <button type="button" class="chip" data-gruppo-montato="${esc(g.nome)}" data-v="${tutteSmontate ? "1" : "0"}">${tutteSmontate ? `Rimonta ${esc(g.nome)}` : `Smonta ${esc(g.nome)}`}</button></div>` : ""}
+      <div class="lista">${g.posti.map((p) => riga(p, i++)).join("")}</div></div>`;
+    }).join("")}
+    <div class="riga" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" id="b-posto-ams">+ Aggiungi AMS</button><button type="button" id="b-posto-nuovo">+ Aggiungi posizione</button></div>
+    <p class="minimo tenue" style="margin-top:6px">I posti dove si mettono le bobine nella stampante, divisi per gruppo (AMS 1 = A1–A4, AMS 2 = B1–B4, Esterno). Una posizione <b>smontata</b> (es. il supporto esterno, che con il Filament Track Switch non si usa) sparisce dal Magazzino e si rimonta com'era. Cosa c'è dentro lo cambia il gestore dal Magazzino.</p></div>`;
 }
 
-function dialogoNomePosto(titolo, attuale, salva) {
-  dialogo(titolo, `<div class="campo"><label for="po-nome">Nome</label><input id="po-nome" name="nome" maxlength="20" value="${esc(attuale || "")}" required></div>`,
-    async (fd) => { await salva((fd.get("nome") || "").trim()); impostazioni(); }, "Salva");
+function dialogoNomePosto(titolo, posto, salva) {
+  const gruppi = [...new Set(((pos_ultime || {}).tutte || []).map((p) => p.gruppo).filter(Boolean))];
+  dialogo(titolo, `<div class="campo"><label for="po-nome">Nome</label><input id="po-nome" name="nome" maxlength="20" value="${esc(posto?.slot || "")}" required></div>
+    <div class="campo"><label for="po-gruppo">Gruppo</label><input id="po-gruppo" name="gruppo" maxlength="20" list="l-gruppi" placeholder="Es. AMS 2, Esterno" value="${esc(posto?.gruppo || "")}">
+      <datalist id="l-gruppi">${gruppi.map((g) => `<option value="${esc(g)}">`).join("")}</datalist></div>`,
+    async (fd) => { await salva((fd.get("nome") || "").trim(), (fd.get("gruppo") || "").trim()); impostazioni(); }, "Salva");
 }
+let pos_ultime = null;
 
 // Clic nella sezione Posizioni di Impostazioni: true se l'ha gestito.
 function gestisciPosti(e, pos) {
-  const d = e.target.closest("[data-posto-su],[data-posto-giu],[data-posto-nome],[data-posto-togli],#b-posto-nuovo");
+  pos_ultime = pos;
+  const d = e.target.closest("[data-posto-su],[data-posto-giu],[data-posto-nome],[data-posto-togli],[data-posto-montato],[data-gruppo-montato],#b-posto-nuovo,#b-posto-ams");
   if (!d) return false;
-  const nomeDi = (id) => pos.slot.find((p) => p.id === id)?.slot || "";
+  const tutte = pos.tutte || pos.slot;
+  const posto = (id) => tutte.find((p) => p.id === id);
+  const nomeDi = (id) => posto(id)?.slot || "";
   const fai = async (promessa, messaggio) => { try { await promessa; avviso(messaggio); impostazioni(); } catch (err) { avviso(err.message, true); } };
-  if (d.id === "b-posto-nuovo") dialogoNomePosto("Nuova posizione", "", async (nome) => { await api("POST", "/posti", { nome }); avviso(`${nome} aggiunta`); });
+  // smontare con dentro una bobina chiede conferma (il server lo dice con un 409)
+  const monta = async (url, corpo, messaggio) => {
+    try { await api("POST", url, corpo); avviso(messaggio); impostazioni(); }
+    catch (err) {
+      if (err.status !== 409 || !/Confermi/.test(err.message)) return avviso(err.message, true);
+      setTimeout(() => dialogo("Smontare?", `<p class="piccolo">${esc(err.message)}</p>`,
+        async () => { await api("POST", url, { ...corpo, conferma: true }); avviso(messaggio); impostazioni(); }, "Smonta"), 0);
+    }
+  };
+  if (d.id === "b-posto-nuovo") dialogoNomePosto("Nuova posizione", null, async (nome, gruppo) => { await api("POST", "/posti", { nome, gruppo: gruppo || null }); avviso(`${nome} aggiunta`); });
+  else if (d.id === "b-posto-ams") dialogo("Aggiungere un AMS?", '<p class="piccolo">Crea un gruppo nuovo con quattro posizioni (B1–B4 per il secondo AMS), prima del supporto esterno. Si possono rinominare dopo.</p>',
+    async () => { const r = await api("POST", "/posti/ams"); avviso(`${r.gruppo} aggiunto: ${r.posizioni.join(", ")}`); impostazioni(); }, "Aggiungi");
   else if (d.dataset.postoSu) fai(api("POST", `/posti/${d.dataset.postoSu}/sposta`, { verso: "su" }), "Ordine cambiato");
   else if (d.dataset.postoGiu) fai(api("POST", `/posti/${d.dataset.postoGiu}/sposta`, { verso: "giu" }), "Ordine cambiato");
-  else if (d.dataset.postoNome) { const id = d.dataset.postoNome; dialogoNomePosto(`Rinomina ${nomeDi(id)}`, nomeDi(id), async (nome) => { await api("PUT", `/posti/${id}`, { nome }); avviso("Nome cambiato"); }); }
-  else if (d.dataset.postoTogli) { const id = d.dataset.postoTogli; dialogo(`Togliere ${nomeDi(id)}?`, '<p class="piccolo">La posizione sparisce dal Magazzino e dalla Home. Si può sempre aggiungerne una nuova.</p>',
+  else if (d.dataset.postoNome) { const id = d.dataset.postoNome; dialogoNomePosto(`Modifica ${nomeDi(id)}`, posto(id), async (nome, gruppo) => { await api("PUT", `/posti/${id}`, { nome, gruppo }); avviso("Posizione salvata"); }); }
+  else if (d.dataset.postoMontato) monta(`/posti/${d.dataset.postoMontato}/montato`, { montato: d.dataset.v === "1" }, d.dataset.v === "1" ? `${nomeDi(d.dataset.postoMontato)} rimontata` : `${nomeDi(d.dataset.postoMontato)} smontata`);
+  else if (d.dataset.gruppoMontato) monta("/gruppi/montato", { gruppo: d.dataset.gruppoMontato, montato: d.dataset.v === "1" }, d.dataset.v === "1" ? `${d.dataset.gruppoMontato} rimontato` : `${d.dataset.gruppoMontato} smontato`);
+  else if (d.dataset.postoTogli) { const id = d.dataset.postoTogli; dialogo(`Togliere ${nomeDi(id)}?`, '<p class="piccolo">La posizione sparisce per sempre (per toglierla solo per un po\' usa "Smonta"). Si può sempre aggiungerne una nuova.</p>',
     async () => { await api("DELETE", `/posti/${id}`); avviso("Posizione tolta"); impostazioni(); }, "Togli"); }
   return true;
 }

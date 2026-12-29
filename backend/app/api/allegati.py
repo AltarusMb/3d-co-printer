@@ -86,15 +86,19 @@ def monta(app, nucleo) -> None:
             return None
 
     def _con_proposte(c, analisi: dict) -> dict:
-        """Per ogni filamento del .3mf propone la bobina attiva più simile: stesso materiale, colore più vicino."""
+        """Per ogni filamento del .3mf propone la bobina attiva più simile: stesso materiale, colore più vicino; a parità di
+        materiale, prima tra quelle montate in stampante (1.2.0), poi nel magazzino."""
+        caricate = nucleo.bobine_in_stampante(c)
         bobine = [dict(r) for r in c.execute("SELECT id, nome, materiale, colore FROM bobine WHERE stato = 'attivo'")]
         for piatto in analisi["piatti"]:
             for f in piatto["filamenti"]:
                 rgb = _rgb(f["colore"])
                 distanza = lambda b: sum((x - y) ** 2 for x, y in zip(rgb, _rgb(b["colore"]))) if rgb and _rgb(b["colore"]) else 10 ** 6
                 stesso = [b for b in bobine if (b["materiale"] or "").lower() == f["tipo"].lower()]
-                scelta = min(stesso or bobine, key=distanza, default=None)
-                f["proposta"] = {"bobina_id": scelta["id"], "nome": scelta["nome"], "stesso_materiale": bool(stesso)} if scelta else None
+                in_stampante = [b for b in stesso if b["id"] in caricate]
+                scelta = min(in_stampante or stesso or bobine, key=distanza, default=None)
+                f["proposta"] = {"bobina_id": scelta["id"], "nome": scelta["nome"], "stesso_materiale": bool(stesso),
+                                 "in_stampante": bool(scelta and scelta["id"] in caricate)} if scelta else None
         return analisi
 
     def _analisi(c, r) -> dict:

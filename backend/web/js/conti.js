@@ -49,7 +49,7 @@ function righeEvento(e) {
 
 function sottotitoloEvento(e) {
   const RIP = { uguale: "divisa in parti uguali", uso: "divisa in base alle ore stampate" };
-  if (e.tipo === "stampa") return `${e.comune ? `Stampa comune, lanciata da ${esc(e.chi)}` : `Stampata da ${esc(e.chi)}`}${e.totale ? ` · costo ${eur(e.totale)}` : ""}`;
+  if (e.tipo === "stampa") return `${e.comune ? `Stampa comune, lanciata da ${esc(e.chi)}` : (e.soci || []).length ? `Divisa tra ${esc(elencoNomi(e.soci))}${lanciataDaAltri(e) ? `, lanciata da ${esc(e.chi)}` : ""}` : `Stampata da ${esc(e.chi)}`}${e.totale ? ` · costo ${eur(e.totale)}` : ""}`;
   if (e.tipo === "spesa") return `Pagata da ${esc(e.chi)} · ${eur(e.totale)} · ${RIP[e.ripartizione] || "a carico di " + esc(e.ripartizione)}`;
   if (e.tipo === "pagamento") { const r = e.righe[0]; return r ? `${esc(r.creditore)} ha dato ${eur(r.importo)} a ${esc(r.debitore)}` : ""; }
   if (e.tipo === "bobina") return `Comprata da ${esc(e.chi)}, divisa all'acquisto`;
@@ -166,9 +166,9 @@ async function conti() {
   const caricaStampe = async () => {
     stampe = await api("GET", "/stampe?limite=200");
     $("#c-stampe .lista").innerHTML = stampe.map((st) => `
-      <div class="riga"><span class="punto" style="background:${coloreDi(st.chi)}"></span>
-        <div class="flex1 piccolo"><b>${st.comune ? '<span class="etichetta comune">Comune</span> ' : `${esc(st.chi)} · `}${esc(st.descrizione || "Stampa")}</b>
-          <div class="minimo tenue">${fmtData(st.data)} · ${Object.entries(st.consumi).map(([k, g]) => `${esc(st.bobine?.[k]?.nome || k)} ${fmtG(g)} g`).join(", ")} · ${ESITI[st.esito]}${st.comune ? ` · lanciata da ${esc(st.chi)}, ${eur(st.costo.quota_a_testa)} a testa` : ""}${st.creata_da && st.creata_da !== st.chi ? ` · registrata da ${esc(st.creata_da)}` : ""}</div></div>
+      <div class="riga"><span class="punto" style="background:${coloreStampa(st)}"></span>
+        <div class="flex1 piccolo"><b>${st.comune ? '<span class="etichetta comune">Comune</span> ' : `${esc(nomeStampa(st))} · `}${esc(st.descrizione || "Stampa")}</b>
+          <div class="minimo tenue">${fmtData(st.data)} · ${Object.entries(st.consumi).map(([k, g]) => `${esc(st.bobine?.[k]?.nome || k)} ${fmtG(g)} g`).join(", ")} · ${ESITI[st.esito]}${lanciataDaAltri(st) ? ` · lanciata da ${esc(st.chi)}` : ""}${st.costo?.quota_a_testa ? ` · ${eur(st.costo.quota_a_testa)} a testa` : ""}${st.creata_da && st.creata_da !== st.chi ? ` · registrata da ${esc(st.creata_da)}` : ""}</div></div>
         <span class="importo piccolo">${eur(st.costo.totale)}</span>${bottoneEliminaStampa(st)}</div>`).join("") || '<div class="vuoto">Nessuna stampa.</div>';
   };
   $("#c-stampe").addEventListener("toggle", (e) => { if (e.target.open) caricaStampe().catch((err) => avviso(err.message, true)); });
@@ -309,7 +309,7 @@ async function resoconto() {
       <tbody>${soci.map((p) => { const a = num(r.saldi_inizio[p] || 0), b = num(r.saldi_fine[p]); return `<tr><td>${esc(p)}</td><td class="num">${eurSegno(a)}</td><td class="num">${eurSegno(b)}</td><td class="num">${eurSegno(b - a)}</td></tr>`; }).join("")}</tbody></table>
       <p class="minimo tenue">Positivo = deve ricevere; negativo = deve dare.</p></section>
     <section><h2>Stampe (${st.length})</h2>${st.length ? `<table class="tabella-resoconto"><thead><tr><th>Data</th><th>Chi</th><th>Stampa</th><th class="num">Grammi</th><th class="num">Costo</th></tr></thead>
-      <tbody>${st.map((s) => `<tr><td class="nowrap">${dataBreve(s.data)}</td><td>${s.comune ? "Tutti" : esc(s.chi)}</td><td>${esc(s.descrizione || "Stampa")}</td><td class="num">${fmtG(Math.round(num(s.grammi)))}</td><td class="num">${s.costo ? eur(s.costo.totale) : "—"}</td></tr>`).join("")}
+      <tbody>${st.map((s) => `<tr><td class="nowrap">${dataBreve(s.data)}</td><td>${s.comune ? "Tutti" : esc(nomeStampa(s))}</td><td>${esc(s.descrizione || "Stampa")}</td><td class="num">${fmtG(Math.round(num(s.grammi)))}</td><td class="num">${s.costo ? eur(s.costo.totale) : "—"}</td></tr>`).join("")}
       <tr class="totale"><td colspan="4">Totale</td><td class="num">${eur(totSt)}</td></tr></tbody></table>` : '<p class="tenue">Nessuna stampa.</p>'}</section>
     <section><h2>Spese comuni (${sp.length})</h2>${sp.length ? `<table class="tabella-resoconto"><tbody>${sp.map((x) => `<tr><td class="nowrap">${dataBreve(x.data)}</td><td>${esc(x.descrizione)}</td><td>${esc(x.pagata_da)}</td><td class="num">${eur(x.importo)}</td></tr>`).join("")}</tbody></table>` : '<p class="tenue">Nessuna spesa.</p>'}</section>
     <section><h2>Pagamenti (${pg.length})</h2>${pg.length ? `<table class="tabella-resoconto"><tbody>${pg.map((x) => `<tr><td class="nowrap">${dataBreve(x.data)}</td><td>${esc(x.da)} → ${esc(x.a)}</td><td class="num">${eur(x.importo)}</td></tr>`).join("")}</tbody></table>` : '<p class="tenue">Nessun pagamento.</p>'}</section>

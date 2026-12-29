@@ -3,6 +3,68 @@
 Registro delle modifiche dell'app Stampante 3D condivisa. La versione più recente è in alto.
 Si consulta anche dall'app: Home → in fondo, "Novità".
 
+## 1.4.0 — 29 dicembre 2026
+
+### Aggiunto
+- **Vedi in 3D**: nella pagina di una stampa, accanto a "Scarica", i file .3mf si guardano in 3D. Un dito ruota, due dita
+  spostano e ingrandiscono, doppio tocco per tornare alla vista iniziale; sul computer mouse e rotella (tasto destro per
+  spostare). Il tasto Indietro chiude il modello, non la pagina.
+- Funziona anche con le stampe già in archivio: dai file .gcode.3mf il pezzo si ricostruisce dal percorso dell'ugello, con i
+  colori dei filamenti e le misure. Un cursore mostra la stampa **strato per strato**, con l'interno; supporti e torre di
+  spurgo si accendono a parte.
+- Dai progetti .3mf (anche non di Bambu Studio) si vede la forma originale: scelta del piatto, elenco dei pezzi da
+  mostrare o nascondere.
+- **Apri un file 3D** (Archivio): guarda un .3mf del telefono o del computer senza caricarlo: il file non lascia il dispositivo.
+
+### Modificato
+- Pagina di una stampa, sul telefono: i pulsanti di un file stanno sotto il nome, che si legge per intero.
+
+### Corretto
+- Un .3mf senza anteprima dentro mostrava un'immagine rotta: ora c'è la sigla "3MF".
+- Estratto conto: le stampe dello stesso giorno sono in ordine di ora.
+- Registra stampa: toccando uno a uno tutti i nomi si accende "Tutti (comune)".
+- Impostazioni → Regole: i decimali si leggono con la virgola (0,30).
+- Archivio sul computer con la finestra stretta: la colonna Costo non copre più i Grammi (si nascondono Voto e Durata).
+- **Conti, solo per chi usa la regola "L'acquisto si divide subito in parti uguali"**: una stampa comune faceva ripagare il
+  filamento già diviso all'acquisto. Con quella regola i saldi cambiano; con "Chi la usa rimborsa a grammi" restano uguali.
+
+### Da sapere
+- Non si vedono i colori dipinti a pennello e i fori fatti con "parti negative": quando succede l'app lo scrive.
+- Serve un browser aggiornato.
+
+## 1.3.0 — 28 dicembre 2026
+
+### Aggiunto
+- **Chi la paga**: in Registra stampa si toccano i nomi dei soci tra cui dividere la stampa. Uno solo: è sua, come prima.
+  Alcuni (per esempio un regalo fatto in due): filamento e corrente si dividono in parti uguali tra loro. **Tutti**: è la
+  stampa comune di prima. Vale anche per bozze, .3mf, Ristampa e per correggere una stampa già registrata.
+- Una stampa divisa si riconosce ovunque ("Anna + Bruno"): Home, Archivio (anche filtrando per socio), Conti, resoconto
+  del mese ed Excel. Nelle Statistiche e nelle spese "in base all'uso" le ore contano a ciascuno per la sua parte.
+
+### Modificato
+- "È un regalo o è per altri" è una casella a parte: si può indicare anche per una stampa divisa o comune.
+- "Chi l'ha lanciata" compare quando la stampa è divisa: chi la lancia può non essere tra chi la paga.
+- Nell'Excel dei conti la colonna "Per tutti" del foglio Stampe diventa "Divisa tra".
+
+## 1.2.0 — 21 dicembre 2026
+
+### Aggiunto
+- **Secondo AMS** (Impostazioni → Posizioni della stampante, gestore e amministratore): **+ Aggiungi AMS** crea un
+  gruppo con quattro posizioni (B1–B4, come le chiama Bambu Studio). Nel Magazzino e nella Home le posizioni in
+  stampante sono divise per gruppo: AMS 1, AMS 2, Esterno.
+- **Posizioni montate / smontate**: una posizione o un AMS intero si smonta (per esempio il supporto esterno, che con il
+  Filament Track Switch non si può usare, o un AMS in assistenza) e si rimonta com'era, con lo stesso nome. Se dentro
+  c'è una bobina l'app chiede conferma e la rimette in magazzino con il suo spool.
+- **Ugelli**: leggendo un .3mf l'app compila "Quale ugello" (sinistro, destro o entrambi); in Statistiche → La macchina
+  ci sono ore e stampe per ugello.
+
+### Modificato
+- Leggendo un .3mf, per ogni colore l'app propone prima le bobine montate in stampante, poi quelle in magazzino.
+- Ogni posizione ha un gruppo, che si cambia insieme al nome ("Modifica").
+
+### Corretto
+- Archivio sul computer: la colonna Costo non è più tagliata.
+
 ## 1.1.2 — 15 dicembre 2026
 
 ### Dietro le quinte

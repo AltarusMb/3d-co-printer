@@ -180,6 +180,11 @@ def conti_chiusi_al(conn) -> date | None:
     return ch["fino_al"] if ch else None
 
 
+def soci_stampa(r) -> tuple:
+    """Tra chi si divide una stampa (riga della tabella `stampe`); vuoto = tutti se è comune, altrimenti `chi`."""
+    return tuple(json.loads(r["soci"])) if r["soci"] and not r["comune"] else ()
+
+
 def carica_dati(conn) -> Dati:
     bobine = [Bobina(r["id"], r["nome"], r["materiale"], Decimal(r["prezzo"]), r["grammi"],
                      r["pagata_da"], bool(r["comune"]), _d(r["data_acquisto"]), bool(r["societa"]))
@@ -189,7 +194,7 @@ def carica_dati(conn) -> Dati:
         consumi.setdefault(r["stampa_id"], {})[r["bobina_id"]] = Decimal(r["grammi"])
     # le bozze (simulazioni) non contano: né nei conti né nei grammi del magazzino
     stampe = [Stampa(r["id"], _d(r["data"]), r["chi"], consumi.get(r["id"], {}), Decimal(r["ore"]),
-                     r["esito"], r["descrizione"] or "", bool(r["comune"]))
+                     r["esito"], r["descrizione"] or "", bool(r["comune"]), soci_stampa(r))
               for r in conn.execute("SELECT * FROM stampe WHERE bozza = 0 ORDER BY data, creata")]
     spese = [Spesa(r["id"], _d(r["data"]), r["pagata_da"], Decimal(r["importo"]), r["descrizione"],
                    r["ripartizione"])

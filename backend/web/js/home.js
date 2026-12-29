@@ -70,7 +70,7 @@ async function home() {
           <div class="riga tra"><h2>Le mie bozze</h2><span class="minimo tenue">Le vedi solo tu</span></div>
           <div class="lista">${bozze.map((bz) => `
             <div class="riga"><span class="etichetta bozza">Bozza</span>
-              <div class="flex1"><div style="font-weight:600">${esc(bz.descrizione || "Stampa")}${bz.comune ? ' <span class="etichetta comune">Comune</span>' : ""}</div>
+              <div class="flex1"><div style="font-weight:600">${esc(bz.descrizione || "Stampa")}${bz.comune ? ' <span class="etichetta comune">Comune</span>' : (bz.soci || []).length ? ` <span class="etichetta">${esc(nomeStampa(bz))}</span>` : ""}</div>
               <div class="minimo tenue">${Object.entries(bz.consumi).map(([k, g]) => `${esc(bz.bobine[k]?.nome || "bobina eliminata")} ${fmtG(g)} g`).join(", ") || "nessuna bobina"}${bz.costo ? ` · ${eur(bz.costo.totale)}` : ""}</div>
               ${(bz.avvisi || []).map((a) => `<div class="minimo debito">${esc(a)}</div>`).join("")}</div>
               <button type="button" class="chip" data-bozza="${esc(bz.id)}">Apri</button></div>`).join("")}</div>
@@ -78,9 +78,9 @@ async function home() {
         <section>
           <div class="riga tra"><h2>Ultime stampe</h2><a href="#/archivio" class="piccolo">Archivio</a></div>
           <div class="lista">${d.ultime_stampe.length ? d.ultime_stampe.map((st) => `
-            <div class="riga"><span class="punto" style="background:${coloreDi(st.chi)}"></span>
-              <div class="flex1" data-apri-stampa="${esc(st.id)}" style="cursor:pointer"><div style="font-weight:600">${st.comune ? '<span class="etichetta comune">Comune</span> ' : `${esc(st.chi)} · `}${esc(st.descrizione || "Stampa")}</div>
-              <div class="minimo ${st.esito === "riuscita" ? "tenue" : "debito"}">${fmtData(st.data)} · ${fmtG(st.grammi)} g · ${ESITI[st.esito]}${st.comune ? ` · lanciata da ${esc(st.chi)}` : ""}</div></div>
+            <div class="riga"><span class="punto" style="background:${coloreStampa(st)}"></span>
+              <div class="flex1" data-apri-stampa="${esc(st.id)}" style="cursor:pointer"><div style="font-weight:600">${st.comune ? '<span class="etichetta comune">Comune</span> ' : `${esc(nomeStampa(st))} · `}${esc(st.descrizione || "Stampa")}</div>
+              <div class="minimo ${st.esito === "riuscita" ? "tenue" : "debito"}">${fmtData(st.data)} · ${fmtG(st.grammi)} g · ${ESITI[st.esito]}${lanciataDaAltri(st) ? ` · lanciata da ${esc(st.chi)}` : ""}</div></div>
               <span class="importo">${eur(st.costo)}</span>${bottoneEliminaStampa(st)}</div>`).join("") : '<div class="vuoto">Ancora nessuna stampa registrata.</div>'}</div>
         </section>
         <a class="bottone" href="#/impostazioni" style="align-self:center">${ICONA_INGRANAGGIO} Impostazioni</a>
@@ -111,7 +111,7 @@ const bottoneEliminaStampa = (st) => puoEliminareStampa(st)
 function gestisciEliminaStampa(e, elenco, poi) {
   const id = e.target.closest("[data-elimina-stampa]")?.dataset.eliminaStampa; if (!id) return false;
   const st = elenco.find((x) => x.id === id) || {};
-  dialogo("Eliminare la stampa?", `<p class="piccolo"><b>${esc(st.chi || "")} · ${esc(st.descrizione || "Stampa")}</b> del ${st.data ? fmtData(st.data) : ""}.
+  dialogo("Eliminare la stampa?", `<p class="piccolo"><b>${esc(nomeStampa(st) || "")} · ${esc(st.descrizione || "Stampa")}</b> del ${st.data ? fmtData(st.data) : ""}.
     La stampa sparisce dai conti (filamento e corrente vengono ricalcolati) e i grammi tornano alla bobina. Resta traccia nel registro.</p>`,
     async () => { await api("DELETE", `/stampe/${encodeURIComponent(id)}`); avviso("Stampa eliminata"); poi(); }, "Elimina");
   return true;

@@ -149,13 +149,23 @@ def analizza(percorso: str, nome_file: str = "") -> dict:
                     filamenti.append({"id": fid, "tipo": (f.get("type") or "").strip(), "colore": (f.get("color") or "").strip()[:9],
                                       "grammi": _numero(f.get("used_g")) or 0.0, "codice": codice,
                                       "originale_bambu": codice.startswith("GF")})
+                # ugello di ogni filamento (1.2.0): filament_maps ha un valore per filamento del progetto, 1 = sinistro
+                # (principale), 2 = destro, secondo Bambu Studio
+                mappe = (m.get("filament_maps") or "").split()
+                lati = {"1": "sinistro", "2": "destro"}
+                for f in filamenti:
+                    if f["id"] and len(mappe) >= f["id"]:
+                        f["ugello"] = lati.get(mappe[f["id"] - 1])
+                usati = {f.get("ugello") for f in filamenti if f.get("ugello") and f["grammi"] > 0}
                 principale = max(filamenti, key=lambda x: x["grammi"])["id"] if filamenti else None
                 piatti.append({"indice": i, "nome": nomi_piatti.get(i, ""),
                                "oggetti": [o.get("name") for o in p.findall("object") if o.get("skipped") != "true" and o.get("name")],
                                "secondi": _numero(m.get("prediction"), int) or 0, "grammi": _numero(m.get("weight")) or 0.0,
                                "supporti": m.get("support_used") == "true", "filamenti": filamenti,
                                "anteprima": f"Metadata/plate_{i}.png" in nomi or i in anteprime,
-                               "tecnica": _tecnica(ps, principale)})
+                               "switch": m.get("has_filament_switcher") == "true",
+                               "tecnica": {**_tecnica(ps, principale),
+                                           **({"ugello_lato": "entrambi" if len(usati) > 1 else usati.pop()} if usati else {})}})
         affettato = bool(piatti)
         if not piatti:                       # progetto mai affettato: solo nomi e anteprime
             for i in sorted(nomi_piatti) or [1]:

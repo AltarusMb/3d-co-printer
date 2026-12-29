@@ -227,7 +227,7 @@ def monta(app, nucleo) -> None:
         _persona(c, nome)
         if nome == u["nome"]:
             raise HTTPException(422, "Non puoi eliminare te stesso")
-        tracce = [t for t, q in (("bobine", "SELECT 1 FROM bobine WHERE pagata_da = ?"), ("stampe", "SELECT 1 FROM stampe WHERE chi = ? OR creata_da = ?"),
+        tracce = [t for t, q in (("bobine", "SELECT 1 FROM bobine WHERE pagata_da = ?"), ("stampe", "SELECT 1 FROM stampe WHERE chi = ? OR creata_da = ? OR EXISTS (SELECT 1 FROM json_each(stampe.soci) WHERE value = ?)"),
                                  ("spese", "SELECT 1 FROM spese WHERE pagata_da = ? OR creata_da = ? OR ripartizione = ?"),
                                  ("pagamenti", "SELECT 1 FROM pagamenti WHERE da = ? OR a = ?"), ("prenotazioni", "SELECT 1 FROM prenotazioni WHERE chi = ?"),
                                  ("spool", "SELECT 1 FROM spool WHERE proprietario = ? OR creato_da = ?"))

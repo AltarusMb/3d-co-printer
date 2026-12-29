@@ -20,7 +20,7 @@ function copertinaStampa(s, lato = 64) {
 const COLONNE_ARCHIVIO = [
   ["data", "Data", (s) => `${s.data} ${s.ora_inizio || ""}`],
   ["descrizione", "Stampa", (s) => (s.descrizione || "").toLowerCase()],
-  ["chi", "Chi", (s) => (s.comune ? "~comune" : s.chi).toLowerCase()],
+  ["chi", "Chi", (s) => (s.comune ? "~comune" : nomeStampa(s)).toLowerCase()],
   ["esito", "Esito", (s) => Object.keys(ESITI).indexOf(s.esito)],
   ["grammi", "Grammi", (s) => num(s.grammi)],
   ["ore", "Durata", (s) => num(s.ore)],
@@ -36,7 +36,7 @@ async function archivio() {
   const f = filtriArchivio;
   const da = f.periodo === "30" ? isoLocale(new Date(Date.now() - 30 * 864e5)) : f.periodo === "mese" ? oggi().slice(0, 8) + "01" : f.periodo === "anno" ? oggi().slice(0, 5) + "01-01" : "";
   const testo = f.testo.toLowerCase();
-  const elenco = tutte.filter((s) => (!f.chi || (f.chi === "comune" ? s.comune : s.chi === f.chi && !s.comune))
+  const elenco = tutte.filter((s) => (!f.chi || (f.chi === "comune" ? s.comune : !s.comune && ((s.soci || []).length ? s.soci.includes(f.chi) : s.chi === f.chi)))
     && (!f.esito || s.esito === f.esito) && (!f.etichetta || (s.etichette || []).includes(f.etichetta))
     && (!f.materiale || Object.values(s.bobine || {}).some((b) => b.materiale === f.materiale))
     && (!da || s.data >= da)
@@ -63,7 +63,7 @@ async function archivio() {
         ${copertinaStampa(s)}
         <div class="flex1">
           <div class="nome">${esc(s.descrizione || "Stampa")}</div>
-          <div class="minimo tenue">${s.comune ? '<span class="etichetta comune">Comune</span> ' : ""}${esc(s.chi)} · ${fmtData(s.data)}${s.ora_inizio ? " " + esc(s.ora_inizio) : ""}</div>
+          <div class="minimo tenue">${s.comune ? '<span class="etichetta comune">Comune</span> ' : ""}${esc(nomeStampa(s))} · ${fmtData(s.data)}${s.ora_inizio ? " " + esc(s.ora_inizio) : ""}</div>
           <div class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap">${etichettaEsito(s.esito)}<span class="minimo tenue">${fmtG(s.grammi)} g · ${fmtDurata(s.ore)}</span>${s.voto ? `<span class="minimo voto">${"★".repeat(s.voto)}</span>` : ""}</div>
         </div>
         <span class="importo">${s.costo ? eur(s.costo.totale) : "—"}</span></a>`).join("")}</div>` : vuoto;
@@ -73,15 +73,24 @@ async function archivio() {
         <td>${copertinaStampa(s, 30)}</td>
         <td class="nowrap">${fmtData(s.data)}<div class="minimo tenue">${s.ora_inizio ? esc(s.ora_inizio) : ""}</div></td>
         <td><b>${esc(s.descrizione || "Stampa")}</b>${(s.etichette || []).length ? `<div class="minimo tenue">${s.etichette.map(esc).join(" · ")}</div>` : ""}</td>
-        <td class="nowrap">${s.comune ? '<span class="etichetta comune">Comune</span> ' : ""}${esc(s.chi)}</td>
+        <td class="nowrap">${s.comune ? '<span class="etichetta comune">Comune</span> ' : ""}${esc(nomeStampa(s))}</td>
         <td>${etichettaEsito(s.esito)}</td>
         <td class="num nowrap">${fmtG(s.grammi)} g</td>
         <td class="num nowrap">${fmtDurata(s.ore)}</td>
         <td class="voto nowrap">${s.voto ? "★".repeat(s.voto) : ""}</td>
         <td class="num importo">${s.costo ? eur(s.costo.totale) : "—"}</td></tr>`).join("")}</tbody></table></div>` : vuoto;
   vista.innerHTML = `
-    <div class="riga tra"><h1>Archivio</h1><a class="bottone primario" href="#/registra">+ Stampa</a></div>
+    <div class="riga tra"><h1>Archivio</h1><span class="riga" style="gap:8px"><button type="button" id="a-3d">Apri un file 3D</button><a class="bottone primario" href="#/registra">+ Stampa</a></span></div>
+    <input type="file" id="a-3d-file" accept=".3mf" hidden>
     ${pc ? `<div class="archivio-pc"><aside class="carta filtri-lato">${filtri}</aside><div>${tabella}</div></div>` : `${filtri}${schede}`}`;
+  // "Apri un file 3D": guarda un .3mf del dispositivo senza caricarlo sul NAS
+  $("#a-3d").onclick = () => $("#a-3d-file").click();
+  $("#a-3d-file").onchange = (e) => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    if (!/\.3mf$/i.test(file.name)) return avviso("Scegli un file .3mf", true);
+    apri3D(file.name, file);
+  };
   let t;
   $("#a-cerca").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { f.testo = e.target.value; archivio().then(() => { const c = $("#a-cerca"); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }); }, 300); };
   for (const [id, k] of [["#a-chi", "chi"], ["#a-esito", "esito"], ["#a-mat", "materiale"], ["#a-per", "periodo"], ["#a-et", "etichetta"]]) {
@@ -118,11 +127,12 @@ async function stampa(id) {
         : `<div class="slide-vuota piccolo">${esc(a.nome)}<br><span class="minimo">Anteprima non disponibile (es. foto HEIC): scaricala per vederla.</span></div>`}</figure>`).join("")}</div>
       ${media.length > 1 ? `<div class="striscia" id="g-striscia">${media.map((a, i) => `<button type="button" class="mini" data-vai="${i}" aria-label="${esc(a.nome)}" aria-current="${i === 0}">${srcMini(a) ? `<img src="${srcMini(a)}" alt="" loading="lazy">` : ""}${a.tipo === "video" ? '<span class="play">▶</span>' : ""}</button>`).join("")}</div>` : ""}
       <div class="riga tra minimo" id="g-azioni" style="flex-wrap:wrap;gap:6px"></div></section>` : "";
-  const fileHTML = altri.length ? `<section><h2>File</h2><div class="lista">${altri.map((a) => `<div class="riga">
+  const fileHTML = altri.length ? `<section><h2>File</h2><div class="lista">${altri.map((a) => `<div class="riga riga-file">
       ${a.miniatura ? `<img class="mini-file" src="${urlAllegato(a.id, "miniatura")}" alt="">` : `<span class="icona-file">${esc((a.nome.split(".").pop() || "").toUpperCase().slice(0, 4))}</span>`}
       <div class="flex1"><b class="piccolo" style="overflow-wrap:anywhere">${esc(a.nome)}</b><div class="minimo tenue">${fmtByte(a.dimensione)}${a.piatto ? ` · piatto ${a.piatto}` : ""} · caricato da ${esc(a.caricato_da)}</div></div>
+      <span class="riga azioni-file">${/\.3mf$/i.test(a.nome) ? `<button type="button" class="chip" data-vedi3d="${esc(a.id)}">Vedi in 3D</button>` : ""}
       <a class="bottone chip" href="${urlAllegato(a.id)}" download>Scarica</a>
-      ${gestisce(a) ? `<button type="button" class="chip" data-elimina-allegato="${esc(a.id)}" aria-label="Elimina ${esc(a.nome)}">✕</button>` : ""}</div>`).join("")}</div></section>` : "";
+      ${gestisce(a) ? `<button type="button" class="chip" data-elimina-allegato="${esc(a.id)}" aria-label="Elimina ${esc(a.nome)}">✕</button>` : ""}</span></div>`).join("")}</div></section>` : "";
   vista.innerHTML = `
     <a href="#/archivio" class="piccolo">← Archivio</a>
     <div class="dettaglio-stampa">
@@ -142,11 +152,12 @@ async function stampa(id) {
               ${s.bozza ? '<span class="etichetta bozza">Bozza</span>' : ""}${s.voto ? `<span class="voto">${"★".repeat(s.voto)}${"☆".repeat(5 - s.voto)}</span>` : ""}</div>
           </div></div>
         <div class="lista">
-          <div class="riga tra piccolo"><span class="tenue">${s.comune ? "Lanciata da" : "Chi"}</span><b>${esc(s.chi)}</b></div>
+          ${(s.soci || []).length ? `<div class="riga tra piccolo"><span class="tenue">Divisa tra</span><b>${esc(elencoNomi(s.soci))}</b></div>` : ""}
+          <div class="riga tra piccolo"><span class="tenue">${s.comune || (s.soci || []).length ? "Lanciata da" : "Chi"}</span><b>${esc(s.chi)}</b></div>
           <div class="riga tra piccolo"><span class="tenue">Inizio</span><b>${fmtData(s.data)} ${s.ora_inizio ? esc(s.ora_inizio) : '<span class="tenue" style="font-weight:400">ora non indicata</span>'}</b></div>
           <div class="riga tra piccolo"><span class="tenue">Durata</span><b>${fmtDurata(s.ore)}${fine ? ` · fine ${fine}` : ""}</b></div>
           ${Object.entries(s.consumi).map(([k, g]) => `<div class="riga tra piccolo"><span class="riga" style="gap:8px">${rocchetto(s.bobine[k]?.colore, 1, 22)}${esc(s.bobine[k]?.nome || "bobina eliminata")}</span><b>${fmtG(g)} g</b></div>`).join("")}
-          ${s.costo ? `<div class="riga tra"><span>Costo${s.comune ? ` · ${eur(s.costo.quota_a_testa)} a testa` : ""}</span><span class="importo">${eur(s.costo.totale)}</span></div>` : ""}
+          ${s.costo ? `<div class="riga tra"><span>Costo${s.costo.quota_a_testa ? ` · ${eur(s.costo.quota_a_testa)} a testa` : ""}</span><span class="importo">${eur(s.costo.totale)}</span></div>` : ""}
           ${s.motivo_fallimento ? `<div class="riga tra piccolo"><span class="tenue">Cosa è andato storto</span><b class="debito">${esc(MOTIVI[s.motivo_fallimento] || s.motivo_fallimento)}</b></div>` : ""}
         </div>
         <p class="minimo tenue">Registrata da ${esc(s.creata_da)}${s.creata ? ` il ${fmtData(s.creata)}` : ""}${s.modificata && !s.bozza ? ` · modificata il ${fmtData(s.modificata)}` : ""}</p>
@@ -188,6 +199,11 @@ async function stampa(id) {
     });
     azioni();
   }
+  // un .3mf senza anteprima dentro (es. generato da un programma): la sigla al posto dell'immagine rotta
+  vista.querySelectorAll(".mini-file").forEach((i) => {
+    const sigla = () => { const x = document.createElement("span"); x.className = "icona-file"; x.textContent = "3MF"; i.replaceWith(x); };
+    if (i.complete && !i.naturalWidth) sigla(); else i.onerror = sigla;
+  });
   $("#s-file").onchange = async (e) => {
     const files = [...e.target.files]; e.target.value = "";
     if (!files.length) return;
@@ -197,6 +213,8 @@ async function stampa(id) {
   vista.onclick = async (e) => {
     const img = e.target.closest("[data-ingrandisci]");
     if (img) return ingrandisci(img.dataset.ingrandisci, img.alt);
+    const v3d = e.target.closest("[data-vedi3d]")?.dataset.vedi3d;
+    if (v3d) { const a = s.allegati.find((x) => x.id === v3d); return apri3D(a.nome, urlAllegato(a.id), { piatto: a.piatto, id: a.id }); }
     const cop = e.target.closest("[data-copertina]")?.dataset.copertina;
     if (cop) { try { await api("PUT", `/allegati/${encodeURIComponent(cop)}/copertina`); avviso("Copertina scelta"); stampa(id); } catch (err) { avviso(err.message, true); } return; }
     const el = e.target.closest("[data-elimina-allegato]")?.dataset.eliminaAllegato;

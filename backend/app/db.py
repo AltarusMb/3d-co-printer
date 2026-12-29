@@ -46,8 +46,10 @@ CREATE TABLE IF NOT EXISTS registro(
 SLOT = ("AMS 1", "AMS 2", "AMS 3", "AMS 4", "SUPPORTO")
 # 0.11.0: le posizioni si configurano (tabella `posti`); un database nuovo parte da questi nomi, cambiabili.
 # La vecchia tabella `posizioni` (con i 5 SLOT fissi da un vincolo CHECK) resta per il ritorno alla 0.10.2.
-POSTI_PREDEFINITI = ("Slot 1", "Slot 2", "Slot 3", "Slot 4", "Esterno")
-VERSIONE_SCHEMA = 11
+# 1.2.0: nomi come in Bambu Studio (A1–A4 = primo AMS) e gruppi.
+POSTI_PREDEFINITI = ("A1", "A2", "A3", "A4", "Esterno")
+GRUPPO_ESTERNO = "Esterno"
+VERSIONE_SCHEMA = 13
 
 # 0.6 — Magazzino: inventario spool, associazioni bobina↔spool, posizioni fisiche.
 # I vincoli più importanti stanno nel database, non solo nell'interfaccia.
@@ -316,6 +318,23 @@ ALTER TABLE persone ADD COLUMN come_pagarmi TEXT;
 """
 
 
+# 1.2.0 — posizioni raggruppate (AMS 1, AMS 2, Esterno…) e "montata / smontata" (es. il supporto esterno, che con il
+# Filament Track Switch non si usa). Una posizione smontata resta con nome, ordine e storia, e si rimonta com'era.
+MIGRAZIONE_12 = """
+ALTER TABLE posti ADD COLUMN gruppo TEXT;
+ALTER TABLE posti ADD COLUMN montato INTEGER NOT NULL DEFAULT 1;
+UPDATE posti SET gruppo = 'Esterno' WHERE slot_vecchio = 'SUPPORTO';
+UPDATE posti SET gruppo = 'AMS 1' WHERE slot_vecchio IS NOT NULL AND slot_vecchio != 'SUPPORTO';
+"""
+
+
+# 1.3.0 — stampa divisa tra alcuni soci (es. un regalo fatto in due): elenco JSON dei nomi. NULL = come prima (tutti se
+# è comune, altrimenti chi stampa). Una versione precedente ignora la colonna: la stampa risulta tutta di `chi`.
+MIGRAZIONE_13 = """
+ALTER TABLE stampe ADD COLUMN soci TEXT;
+"""
+
+
 def _migrazione_10(conn: sqlite3.Connection, nuovo: bool) -> None:
     """Copia i cinque slot di oggi nella tabella nuova, con le bobine che contengono. Un database appena creato
     prende i nomi generici; uno che esisteva già tiene i suoi (AMS 1–4, SUPPORTO)."""
@@ -377,6 +396,10 @@ def migra(conn: sqlite3.Connection, path: str) -> None:
             _migrazione_10(conn, nuovo=versione == 0 and not conn.execute("SELECT 1 FROM bobine LIMIT 1").fetchone())
         if versione < 11:
             _esegui(conn, MIGRAZIONE_11)
+        if versione < 12:
+            _esegui(conn, MIGRAZIONE_12)
+        if versione < 13:
+            _esegui(conn, MIGRAZIONE_13)
         conn.execute(f"PRAGMA user_version = {VERSIONE_SCHEMA}")
         conn.execute("COMMIT")
     except Exception:

@@ -417,3 +417,44 @@ html[data-layout="pc"] .riquadro b { font-size: 30px; }
   .resoconto h2 { break-after: avoid; }
   .tabella-resoconto tr { break-inside: avoid; }
 }
+
+/* 1.2.0 — posizioni divise per gruppo, posizioni smontate; nota #4: la colonna Costo dell'Archivio non si taglia */
+.gruppi-slot { gap: 4px; padding: 10px 8px; }
+.gruppi-slot .slot-griglia { padding: 4px 0; }
+.gruppi-slot .etichetta-sezione { margin: 2px 4px 0; }
+.riga.smontata .flex1 b { color: var(--tenue); }
+.tabella td.importo { white-space: nowrap; }
+.tabella th:last-child, .tabella td:last-child { padding-right: 14px; }
+.tabella-contenitore { padding: 6px 4px; }
+html[data-layout="pc"] .archivio-pc { grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
+html[data-layout="pc"] .archivio-pc .tabella td, html[data-layout="pc"] .archivio-pc .tabella th { padding-left: 6px; padding-right: 6px; }
+html[data-layout="pc"] .archivio-pc .tabella td:last-child, html[data-layout="pc"] .archivio-pc .tabella th:last-child { padding-right: 12px; }
+/* Impostazioni → Posizioni: i pulsanti vanno a capo sotto il nome, così sul telefono il nome non si copre */
+#i-posti .riga { flex-wrap: wrap; row-gap: 8px; }
+#i-posti .riga .flex1 { min-width: 120px; }
+/* se lo schermo è stretto la tabella scorre di lato, ma la colonna Costo resta sempre visibile a destra */
+html[data-layout="pc"] .archivio-pc .tabella td:last-child, html[data-layout="pc"] .archivio-pc .tabella th:last-child { position: sticky; right: 0; background: var(--carta); box-shadow: -6px 0 6px -6px rgba(0, 0, 0, .25); }
+html[data-layout="pc"] .archivio-pc .tabella tbody tr:hover td:last-child { background: color-mix(in srgb, var(--accento) 7%, var(--carta)); }
+html[data-layout="pc"] .archivio-pc .tabella-contenitore { padding-right: 0; }
+@media (max-width: 1500px) { html[data-layout="pc"] .archivio-pc .tabella :is(th, td):nth-child(8) { display: none; } html[data-layout="pc"] .archivio-pc .tabella td:nth-child(4) { white-space: normal; } }
+@media (max-width: 1360px) { html[data-layout="pc"] .archivio-pc .tabella :is(th, td):nth-child(7) { display: none; } }
+
+/* 1.3.0: chi la paga — un nome, alcuni o tutti */
+#r-paga .tutti { grid-column: 1 / -1; }
+
+/* ===== visualizzatore 3D (1.4.0) ===== */
+dialog.vista3d, :root[data-layout] dialog.vista3d { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--sfondo); color: var(--inchiostro); overflow: hidden; }
+.vista3d[open] { display: flex; flex-direction: column; }
+.vista3d header { padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
+.vista3d header b { overflow-wrap: anywhere; }
+.v3-area { position: relative; flex: 1; min-height: 0; }
+.v3-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline-offset: -3px; }
+.v3-stato { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; font-weight: 600; pointer-events: none; }
+.v3-stato.errore { background: var(--sfondo); }
+.v3-stato img { max-width: 260px; max-height: 40vh; border-radius: 14px; background: var(--carta); }
+.vista3d footer { display: flex; flex-direction: column; gap: 8px; max-height: 45vh; overflow: auto; background: var(--carta); border-top: 1px solid var(--linea); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.v3-riga { flex-wrap: wrap; gap: 8px 14px; } .v3-riga select { width: auto; }
+.v3-colori { gap: 4px; } .vista3d .punto { width: 14px; height: 14px; border: 1px solid var(--linea2); } #v3-quale { text-transform: none; letter-spacing: 0; margin: 0; font-size: 13px; } .vista3d input[type=range] { width: 100%; height: 30px; padding: 0; margin: 0; accent-color: var(--accento); }
+.v3-pezzi { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 14px; padding-top: 8px; }
+.v3-pezzi span:last-child { overflow-wrap: anywhere; }
+.riga-file { flex-wrap: wrap; } .riga-file > .flex1 { flex: 1 1 180px; } .azioni-file { gap: 8px; margin-left: auto; }

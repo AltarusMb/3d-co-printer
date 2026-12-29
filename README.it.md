@@ -23,6 +23,10 @@ di quello che succede *tra* le persone che la condividono.
 - **Archivio stampe.** Ogni stampa con bobine, grammi, durata, esito, note, voto, etichette, foto, video e file
   3D. I file `.gcode.3mf` di Bambu Studio si leggono per compilare la scheda (piatti, grammi, durata). Con le
   bozze si simula il costo di una stampa prima di confermarla.
+- **Visualizzatore 3D.** Un `.3mf` si guarda nel browser, anche dal telefono: dai progetti si vede la forma
+  originale, dai `.gcode.3mf` il pezzo si ricostruisce dal percorso dell'ugello, con i colori dei filamenti, le
+  misure e un cursore **strato per strato**. Un file del proprio dispositivo si guarda senza caricarlo. Nessuna
+  libreria e nessun servizio esterno.
 - **Prenotazioni.** Un calendario di chi stampa quando (anche su più giorni), con gli **orari vietati** decisi da
   chi ospita la stampante e i materiali che servono, così chi gestisce la stampante li prepara.
 - **Soci.** Un primo avvio guidato crea il gruppo; chi entra dopo riceve un link d'invito personale, usa e getta.
@@ -54,6 +58,7 @@ e tutte le impostazioni sono nella **[guida d'installazione](docs/installazione.
 | Filamento di una bobina pagata dal gruppo | chi stampa | agli altri soci, in parti uguali |
 | Corrente | chi stampa | chi ospita la stampante |
 | Una stampa "per tutti" | divisa tra i soci di quel giorno | come sopra |
+| Una stampa divisa tra alcuni soci (es. un regalo fatto in due) | in parti uguali tra loro | come sopra |
 | Spese comuni | in parti uguali, per ore stampate o uno solo | chi ha pagato |
 
 Le regole si salvano con il giorno da cui valgono: cambiare il prezzo della corrente non cambia le stampe

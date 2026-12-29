@@ -60,7 +60,8 @@ async function statistiche() {
       <section><h2>Chi stampa</h2>
         <div class="lista">${s.per_socio.map((x) => `<div class="riga"><span class="punto" style="background:${x.nome === "Comuni" ? "var(--inchiostro)" : coloreDi(x.nome)}"></span>
           <div class="flex1 piccolo"><b>${esc(x.nome)}</b><div class="minimo tenue">${x.stampe} stamp${x.stampe === 1 ? "a" : "e"} · ${fmtOreBrevi(x.ore)} · ${fmtG(Math.round(num(x.grammi)))} g${x.fallite ? ` · <span class="debito">${x.fallite} non riuscit${x.fallite === 1 ? "a" : "e"}</span>` : ""}</div></div>
-          <span class="importo piccolo">${eur(x.costo)}</span></div>`).join("")}</div></section>
+          <span class="importo piccolo">${eur(x.costo)}</span></div>`).join("")}</div>
+        ${c.condivise ? '<p class="minimo tenue" style="margin-top:6px">Una stampa divisa tra alcuni soci conta per ognuno di loro; ore, grammi e costo per la sua parte.</p>' : ""}</section>
       <section><h2>Bobine più usate</h2>
         <div class="lista">${s.per_bobina.map((b) => `<div class="riga">${rocchetto(b.colore, num(b.rimasti) / (b.totale || 1000), 40)}
           <div class="flex1 piccolo"><b>${esc(b.nome)}</b><div class="minimo tenue">usati ${fmtG(Math.round(num(b.grammi)))} g · restano ${fmtG(Math.round(num(b.rimasti)))} g${b.stato === "esaurito" ? " · esaurita" : ""}</div></div></div>`).join("") || '<div class="vuoto">Nessuna stampa.</div>'}</div></section>
@@ -82,13 +83,14 @@ async function statistiche() {
           ${c.piu_lunga ? `<div class="riga tra" data-apri-stampa="${esc(c.piu_lunga.id)}" style="cursor:pointer"><span>Stampa più lunga</span><b>${fmtOreBrevi(c.piu_lunga.ore)} · ${esc(c.piu_lunga.descrizione || c.piu_lunga.chi)}</b></div>` : ""}
           ${c.durata_media ? `<div class="riga tra"><span>Durata media</span><b>${fmtOreBrevi(c.durata_media)}</b></div>` : ""}
           ${c.giorno_top ? `<div class="riga tra"><span>Giorno con più stampe</span><b>${fmtData(c.giorno_top.data)} · ${c.giorno_top.stampe}</b></div>` : ""}
-          <div class="riga tra"><span>Comuni / personali</span><b>${c.comuni} / ${c.personali}</b></div></div></section>
+          <div class="riga tra"><span>Comuni${c.condivise ? " / tra alcuni soci" : ""} / personali</span><b>${c.comuni}${c.condivise ? ` / ${c.condivise}` : ""} / ${c.personali}</b></div></div></section>
       <section><h2>La macchina</h2>
         <div class="lista">
           <div class="riga tra"><span>Ore di stampa totali</span><b>${fmtOreBrevi(s.macchina.ore_totali)}</b></div>
           <div class="riga tra"><span>Stampe in tutto</span><b>${s.macchina.stampe_totali}</b></div>
+          ${(s.macchina.per_ugello || []).some((u) => u.ugello !== "non_indicato" && u.stampe) ? s.macchina.per_ugello.filter((u) => u.stampe).map((u) => `<div class="riga tra"><span>${{ sinistro: "Ugello sinistro", destro: "Ugello destro", non_indicato: "Ugello non indicato" }[u.ugello]}</span><b>${fmtOreBrevi(u.ore)} · ${u.stampe} stamp${u.stampe === 1 ? "a" : "e"}</b></div>`).join("") : ""}
           <div class="riga tra"><span>Foto, video e file</span><b>${s.file.numero} · ${fmtByte(s.file.byte)}</b></div></div>
-        <p class="minimo tenue" style="margin-top:6px">Le ore totali (da sempre) serviranno per i promemoria di manutenzione.</p></section>
+        <p class="minimo tenue" style="margin-top:6px">Le ore totali (da sempre) serviranno per i promemoria di manutenzione. Per ugello: dalla scheda tecnica della stampa (compilata dal .3mf); una stampa con tutti e due gli ugelli conta per entrambi.</p></section>
     </div></div>`;
   $("#st-periodo").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { salvaPeriodoStat(v); statistiche(); } };
   vista.onclick = (e) => { const sa = e.target.closest("[data-apri-stampa]")?.dataset.apriStampa; if (sa) location.hash = `#/stampa/${encodeURIComponent(sa)}`; };

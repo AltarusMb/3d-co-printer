@@ -37,7 +37,7 @@ def monta(app, nucleo) -> None:
             "pareggio": [{"da": d, "a": a, "importo": str(i)} for d, a, i in pareggio(s)],
             "serve_pareggio": serve_pareggio(s, regole),
             "ultime_stampe": [{"id": st.id, "data": st.data.isoformat(), "chi": st.chi,
-                               "descrizione": st.descrizione, "esito": st.esito, "creata_da": autori.get(st.id), "comune": st.comune,
+                               "descrizione": st.descrizione, "esito": st.esito, "creata_da": autori.get(st.id), "comune": st.comune, "soci": list(st.soci),
                                "grammi": str(sum(st.consumi.values())),
                                "costo": str(costo_stampa(st, b, carica_regole(c, st.data))["totale"])} for st in ultime],
             "prossime_prenotazioni": nucleo._prenotazioni_json(c, prossime),

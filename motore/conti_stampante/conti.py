@@ -41,6 +41,11 @@ def _corrente_stampa(stampa: Stampa, regole: Regole) -> Decimal:
     return stampa.ore * regole.consumo_kw * regole.prezzo_kwh
 
 
+def _divisa_all_acquisto(b: Bobina, regole: Regole) -> bool:
+    """Bobina comune già divisa tra tutti quando è stata comprata (regola "parti_uguali"): usarla non crea altri debiti."""
+    return b.comune and not b.societa and regole.bobine_comuni == "parti_uguali"
+
+
 def _filamento_addebitato(b: Bobina, chi: str, regole: Regole) -> bool:
     """Il filamento di questa bobina va rimborsato a qualcuno?"""
     if b.societa:
@@ -59,7 +64,10 @@ def costo_stampa(stampa: Stampa, bobine: dict, regole: Regole) -> dict:
     - corrente: stima della corrente (0 se il metodo è "forfait")
     - totale: costo reale della stampa
     - da_rimborsare: quanto chi stampa deve effettivamente ad altri soci
+    - tra, dovuti: solo per una stampa divisa tra alcuni soci: chi la paga e quanto ciascuno deve agli altri
     """
+    if stampa.soci:
+        return _costo_tra_soci(stampa, bobine, regole)
     filamento = ZERO
     da_rimborsare = ZERO
     dettaglio = []
@@ -80,7 +88,7 @@ def costo_stampa(stampa: Stampa, bobine: dict, regole: Regole) -> dict:
             addebito = dovuto > 0
             da_rimborsare += dovuto
         elif stampa.comune:               # ognuno rimborsa la sua parte a chi ha comprato la bobina
-            addebito = b.pagata_da != stampa.chi
+            addebito = b.pagata_da != stampa.chi and not _divisa_all_acquisto(b, regole)
             if addebito:
                 da_rimborsare += valore / n
         else:
@@ -107,8 +115,60 @@ def costo_stampa(stampa: Stampa, bobine: dict, regole: Regole) -> dict:
 
 
 def _chi_divide(stampa: Stampa, regole: Regole) -> tuple:
-    """Tra chi si divide il costo di una stampa: i soci di quel giorno se è comune, altrimenti chi stampa."""
-    return regole.attivi(stampa.data) if stampa.comune else (stampa.chi,)
+    """Tra chi si divide il costo di una stampa: i soci di quel giorno se è comune, quelli scelti se è divisa
+    tra alcuni, altrimenti chi stampa."""
+    if stampa.comune:
+        return regole.attivi(stampa.data)
+    return stampa.soci or (stampa.chi,)
+
+
+chi_paga = _chi_divide        # nome pubblico: serve anche a statistiche e resoconti
+
+
+def _debiti_tra_soci(stampa: Stampa, bobine: dict, regole: Regole) -> list:
+    """Stampa divisa tra alcuni soci (es. un regalo fatto in due): ognuno di loro paga una parte uguale del
+    filamento a chi ha comprato la bobina e della corrente a chi ospita. [(debitore, creditore, importo, causale)]"""
+    tra = stampa.soci
+    k = Decimal(len(tra))
+    out = []
+    for bid, grammi in stampa.consumi.items():
+        b = bobine[bid]
+        if _divisa_all_acquisto(b, regole):
+            continue
+        padroni = _padroni(b, regole)
+        parte = b.prezzo_grammo * grammi / k / len(padroni)
+        for p in tra:
+            for o in padroni:
+                if p == o or (o in tra and p in padroni):
+                    continue                          # roba sua, o due che si devono la stessa cifra a vicenda
+                out.append((p, o, parte, "filamento"))
+    corrente = _corrente_stampa(stampa, regole) / k
+    out.extend((p, regole.ospite, corrente, "corrente") for p in tra if p != regole.ospite)
+    return [x for x in out if x[2] > 0]
+
+
+def _costo_tra_soci(stampa: Stampa, bobine: dict, regole: Regole) -> dict:
+    debiti = _debiti_tra_soci(stampa, bobine, regole)
+    dovuti = {p: sum((x[2] for x in debiti if x[0] == p), ZERO) for p in stampa.soci}
+    filamento, dettaglio = ZERO, []
+    for bid, grammi in stampa.consumi.items():
+        b = bobine[bid]
+        valore = b.prezzo_grammo * grammi
+        filamento += valore
+        una = Stampa(stampa.id, stampa.data, stampa.chi, {bid: grammi}, "0", soci=stampa.soci)
+        addebito = bool(_debiti_tra_soci(una, bobine, regole))
+        dettaglio.append({"bobina": b.nome, "grammi": grammi, "valore": euro(valore),
+                          "a": ("Società" if b.societa else b.pagata_da) if addebito else None})
+    corrente = _corrente_stampa(stampa, regole)
+    totale = filamento + corrente
+    return {
+        "filamento": euro(filamento), "corrente": euro(corrente), "totale": euro(totale),
+        "totale_esatto": totale.quantize(Decimal("0.000001")),
+        "da_rimborsare": euro(dovuti.get(stampa.chi, ZERO)),
+        "comune": False, "quota_a_testa": euro(totale / len(stampa.soci)), "soci": len(stampa.soci),
+        "tra": list(stampa.soci), "dovuti": {p: euro(v) for p, v in dovuti.items()},
+        "dettaglio": dettaglio,
+    }
 
 
 def _padroni(b: Bobina, regole: Regole) -> tuple:
@@ -129,7 +189,9 @@ def _ore_per_persona(dati: Dati, regole: Regole, dal, al) -> dict:
     ore = {p: ZERO for p in regole.persone}
     for s in dati.stampe:
         if _nel_periodo(s.data, dal, al) and not s.comune:   # le stampe comuni non sono "uso" di nessuno
-            ore[s.chi] += s.ore
+            tra = _chi_divide(s, regole)                      # divisa tra alcuni: a ciascuno la sua parte di ore
+            for p in tra:
+                ore[p] += s.ore / len(tra)
     return ore
 
 
@@ -161,6 +223,8 @@ def movimenti(dati: Dati, regole: Regole, dal: date | None = None,
             k = Decimal(len(soci))
             for bid, grammi in s.consumi.items():
                 b = bobine[bid]
+                if _divisa_all_acquisto(b, regole):
+                    continue
                 padroni = _padroni(b, regole)
                 if b.societa and set(padroni) == set(soci):
                     continue              # bobina di tutti per un oggetto di tutti: si pareggia da sola
@@ -170,6 +234,10 @@ def movimenti(dati: Dati, regole: Regole, dal: date | None = None,
             corrente = _corrente_stampa(s, regole)
             for p in soci:
                 debito(s.data, p, regole.ospite, corrente / k, "corrente", s.id)
+            continue
+        if s.soci:                        # divisa tra i soci scelti
+            for deb, cred, imp, causale in _debiti_tra_soci(s, bobine, regole):
+                debito(s.data, deb, cred, imp, causale, s.id)
             continue
         for bid, grammi in s.consumi.items():
             b = bobine[bid]

@@ -117,8 +117,23 @@ class PosizioneIn(BaseModel):
 
 
 class PostoIn(BaseModel):
-    """Una posizione della stampante (0.11.0): nome libero, es. "AMS 1", "Slot 2", "Esterno"."""
+    """Una posizione della stampante (0.11.0): nome libero, es. "A1", "B3", "Esterno"; gruppo (1.2.0) es. "AMS 2"."""
     nome: str = Field(min_length=1, max_length=20)
+    gruppo: str | None = Field(default=None, max_length=20)
+
+
+class PostoModificaIn(BaseModel):
+    nome: str | None = Field(default=None, min_length=1, max_length=20)
+    gruppo: str | None = Field(default=None, max_length=20)      # "" = senza gruppo
+
+
+class MontatoIn(BaseModel):
+    montato: bool
+    conferma: bool = False                   # smontare una posizione con dentro una bobina
+
+
+class GruppoMontatoIn(MontatoIn):
+    gruppo: str = Field(min_length=1, max_length=20)
 
 
 class SpostaPostoIn(BaseModel):
@@ -199,8 +214,9 @@ class StampaIn(BaseModel):
     esito: Literal["riuscita", "parziale", "fallita", "annullata"] = "riuscita"
     descrizione: str = Field(default="", max_length=200)      # il titolo della stampa
     comune: bool = False         # oggetto per tutti: costo diviso in parti uguali
+    soci: list[str] | None = Field(default=None, max_length=50)   # tra chi si divide (1.3.0); vuoto = `chi` o, se comune, tutti
     bozza: bool = False          # simulazione: la vede solo chi la crea e non conta nei conti
-    per_altri: bool = False      # regalo o vendita: solo un'etichetta, il costo resta a chi stampa
+    per_altri: bool = False      # regalo o vendita: solo un'etichetta, il costo resta a chi la paga
     destinatario: str | None = Field(default=None, max_length=60)
     tecnica: TecnicaIn | None = None
     note: str | None = Field(default=None, max_length=2000)

@@ -23,7 +23,7 @@ const bobina=async(p,colore)=>(await api(p,'/bobine?archiviate=true')).bobine.fi
 // ===== Bruno (gestore) =====
 let m=await sessione('Bruno');
 await vai(m,'bobine');
-ok('Magazzino: 5 slot sempre mostrati in ordine', (await m.$$eval('.slot figcaption b',e=>e.map(x=>x.textContent))).join(',')==='Slot 1,Slot 2,Slot 3,Slot 4,Esterno');
+ok('Magazzino: 5 slot sempre mostrati in ordine', (await m.$$eval('.slot figcaption b',e=>e.map(x=>x.textContent))).join(',')==='A1,A2,A3,A4,Esterno');
 // 1. nuova bobina con NUOVO spool (prezzo con la virgola)
 await m.tap('#b-nuova'); await m.waitForTimeout(400);
 ok('Nuova bobina: prezzo abilitato', !(await m.$eval('#bo-prezzo',e=>e.disabled)));
@@ -54,26 +54,26 @@ await m.tap(`[data-associa="${pla.id}"]`); await m.waitForTimeout(400);
 ok('Associa: proposto solo lo spool libero', (await m.$$eval('#as-spool option',e=>e.map(x=>x.textContent))).every(t=>t.includes('Sunlu')));
 ok('Bruno: salva associazione', await salva(m), m.errori.join(' | '));
 k=(await api(m,'/spool')).contatori; ok('Dopo l\'associazione 0 disponibili', k.disponibili===0&&k.occupati===2, JSON.stringify(k));
-// 5. Slot 1 ← PETG nero
-await vai(m,'bobine'); await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400);
-await m.selectOption('#sl-mat',petg.id); ok('Bruno: carica PETG in Slot 1', await salva(m), m.errori.join(' | '));
-let pos=await api(m,'/posizioni'); ok('Slot 1 contiene PETG Nero', pos.slot[0].materiale&&pos.slot[0].materiale.id===petg.id);
-// 6. Slot 1 ← PLA bianco: serve la conferma di sostituzione
-await vai(m,'bobine'); await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400);
+// 5. A1 ← PETG nero
+await vai(m,'bobine'); await m.tap('[data-slot="A1"]'); await m.waitForTimeout(400);
+await m.selectOption('#sl-mat',petg.id); ok('Bruno: carica PETG in A1', await salva(m), m.errori.join(' | '));
+let pos=await api(m,'/posizioni'); ok('A1 contiene PETG Nero', pos.slot[0].materiale&&pos.slot[0].materiale.id===petg.id);
+// 6. A1 ← PLA bianco: serve la conferma di sostituzione
+await vai(m,'bobine'); await m.tap('[data-slot="A1"]'); await m.waitForTimeout(400);
 await m.selectOption('#sl-mat',pla.id);
 m.atteso=(r)=>r.status()===409&&r.url().includes('/posizioni/');
 await m.tap('#dialogo-form button[type=submit]'); await m.waitForTimeout(1000);
 const testo=await m.textContent('#dialogo-form');
-ok('Avviso di sostituzione', await aperto(m) && testo.includes('Slot 1 contiene PETG Nero') && testo.includes('tornerà in magazzino'), testo.slice(0,160));
+ok('Avviso di sostituzione', await aperto(m) && testo.includes('A1 contiene PETG Nero') && testo.includes('tornerà in magazzino'), testo.slice(0,160));
 await m.screenshot({path:FOTO+'/e2e_sostituzione.png'});
 await m.tap('[data-chiudi]'); await m.waitForTimeout(400);
-pos=await api(m,'/posizioni'); ok('Annulla: Slot 1 invariato', pos.slot[0].materiale.id===petg.id);
-await m.tap('[data-slot="Slot 1"]'); await m.waitForTimeout(400); await m.selectOption('#sl-mat',pla.id);
+pos=await api(m,'/posizioni'); ok('Annulla: A1 invariato', pos.slot[0].materiale.id===petg.id);
+await m.tap('[data-slot="A1"]'); await m.waitForTimeout(400); await m.selectOption('#sl-mat',pla.id);
 await m.tap('#dialogo-form button[type=submit]'); await m.waitForTimeout(1000);
 ok('Bruno: conferma sostituzione', await salva(m), m.errori.join(' | '));
 m.atteso=null;
 pos=await api(m,'/posizioni'); petg=await bobina(m,'Nero');
-ok('Slot 1 = PLA, PETG in magazzino con il suo spool', pos.slot[0].materiale.id===pla.id && !petg.slot && !!petg.spool);
+ok('A1 = PLA, PETG in magazzino con il suo spool', pos.slot[0].materiale.id===pla.id && !petg.slot && !!petg.spool);
 // 7. modifica PETG: variante → nome composto
 await vai(m,'bobine'); await m.tap(`[data-modifica="${petg.id}"]`); await m.waitForTimeout(400);
 await m.fill('#bo-var','HF'); ok('Bruno: salva modifica bobina', await salva(m), m.errori.join(' | '));
@@ -129,6 +129,7 @@ ok('Bruno: ripristina bobina esaurita', (await bobina(m,'Nero')).stato==='attivo
 let z=await sessione('Anna'); await vai(z,'impostazioni');
 await z.fill('#i-kwh','0,28'); await z.tap('#f-regole button[type=submit]'); await z.waitForTimeout(1000);
 ok('Anna: regole salvate con 0,28 €/kWh', (await api(z,'/regole')).prezzo_kwh==='0.28', z.errori.join(' | '));
+await vai(z,'impostazioni'); ok('Regole: il costo della corrente si legge con la virgola', (await z.inputValue('#i-kwh'))==='0,28');
 await vai(z,'impostazioni'); await z.selectOption('#i-gestore','Carla'); await z.tap('#f-gestore button[type=submit]'); await z.waitForTimeout(900);
 ok('Anna: gestore cambiato in Carla', (await api(a,'/posizioni')).gestore==='Carla', z.errori.join(' | '));
 await vai(z,'impostazioni'); await z.selectOption('#i-gestore','Bruno'); await z.tap('#f-gestore button[type=submit]'); await z.waitForTimeout(900);
@@ -177,8 +178,8 @@ ok('Carla: conferma "Stampata"', await salva(a), a.errori.join(' | '));
 let def=await api(z,'/stampe');
 ok('Bozza diventata definitiva con i grammi reali', def.length===1 && def[0].consumi[petg.id]==='46' && (await api(a,'/bozze')).length===0, JSON.stringify(def.map(x=>x.consumi)));
 // ===== Stampa comune: Bruno stampa un pezzo per la stampante =====
-await vai(m,'registra'); await m.tap('#r-tipo [data-v=comune]'); await m.waitForTimeout(200);
-ok('Comune: "Chi l\'ha lanciata" e nota divisione', (await m.textContent('#r-chi-etichetta'))==="Chi l'ha lanciata" && (await m.textContent('#r-tipo-nota')).includes('parti uguali'));
+await vai(m,'registra'); await m.tap('#r-paga [data-tutti]'); await m.waitForTimeout(200);
+ok('Comune: "Chi l\'ha lanciata" e nota divisione', (await m.isVisible('#r-lancia')) && (await m.textContent('#r-paga-nota')).includes('parti uguali'));
 await m.selectOption('[data-campo=bobina_id]',pla.id); await m.fill('[data-campo=grammi]','30'); await m.fill('#r-desc','Supporto bobina'); await m.waitForTimeout(800);
 ok('Anteprima: quota a testa', (await m.textContent('#r-costo')).includes('a testa'));
 await m.screenshot({path:FOTO+'/e2e_comune.png'});
@@ -191,7 +192,7 @@ await vai(z,'home'); ok('Home: etichetta Comune', (await z.textContent('#vista')
 ok('Barra: 5 voci con Archivio, senza Conti', (await a.$$eval('#barra a',e=>e.filter(x=>x.offsetParent!==null).map(x=>x.dataset.tab))).join(',')==='home,prenota,registra,archivio,bobine');
 await vai(a,'registra'); await a.fill('#r-desc','Porta-cuffie'); await a.selectOption('[data-campo=bobina_id]',pla.id);
 await a.fill('[data-campo=grammi]','64'); await a.fill('#r-ore','3'); await a.fill('#r-min','15'); await a.fill('#r-ora','21:30');
-await a.tap('#r-tipo [data-v=altri]'); await a.fill('#r-dest','regalo a Luca');
+await a.tap('#r-altri'); await a.fill('#r-dest','regalo a Luca');
 await a.tap('#r-esito [data-v=parziale]'); await a.selectOption('#r-motivo','layer_shift');
 await a.tap('#r-tecnica summary'); await a.fill('#t-piatto','Textured PEI'); await a.selectOption('#t-ugd','0.4'); await a.fill('#t-layer','0,2'); await a.selectOption('#t-sup','albero');
 await a.tap('#r-altro summary'); await a.fill('#r-note','Rifare con più pareti'); await a.tap('#r-voto [data-v="4"]');
@@ -353,14 +354,39 @@ ok('Anna: salva nota di sviluppo', (await api(z,'/note')).some(n=>n.testo==='Pro
 // ===== 0.9.3: correzioni della rianalisi, "Hai stampato?", annullo dei pagamenti, copia dei dati =====
 const posta=(p,path,corpo)=>p.evaluate(async([x,c])=>{const r=await fetch('/api'+x,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(c||{})}); return {stato:r.status, dati:await r.json().catch(()=>null)};},[path,corpo]);
 // a nome di altri solo l'amministratore
-await vai(a,'registra'); ok('Carla: in "Chi stampa" c\'è solo lui', (await a.$$eval('#r-chi .scelta',e=>e.map(x=>x.dataset.v))).join(',')==='Carla');
-await vai(z,'registra'); ok('Anna (admin): può scegliere tutti i soci', (await z.$$('#r-chi .scelta')).length===3);
+await vai(a,'registra'); await a.tap('#r-paga [data-v=Anna]'); await a.tap('#r-paga [data-v=Carla]'); await a.waitForTimeout(200);
+ok('Carla: tra chi paga deve restare anche lei', (await a.$$eval('#r-paga [data-v][aria-pressed=true]',e=>e.map(x=>x.dataset.v))).sort().join(',')==='Anna,Carla' && !(await a.isVisible('#r-lancia')));
+await vai(z,'registra'); await z.tap('#r-paga [data-v=Bruno]'); await z.tap('#r-paga [data-v=Carla]'); await z.waitForTimeout(200);
+ok('Toccati tutti i nomi: si accende "Tutti (comune)"', (await z.getAttribute('#r-paga [data-tutti]','aria-pressed'))==='true' && (await z.textContent('#r-paga-nota')).includes('per tutti'));
+await z.tap('#r-paga [data-v=Carla]'); await z.waitForTimeout(200); ok('Tolto un nome: non è più comune', (await z.getAttribute('#r-paga [data-tutti]','aria-pressed'))==='false');
+await vai(z,'home'); await vai(z,'registra'); await z.tap('#r-paga [data-v=Carla]'); await z.tap('#r-paga [data-v=Anna]'); await z.waitForTimeout(200);
+ok('Anna (admin): può registrarla a carico di un altro', (await z.$$eval('#r-paga [data-v][aria-pressed=true]',e=>e.map(x=>x.dataset.v))).join()==='Carla' && (await z.$$('#r-chi .scelta')).length===3);
 // 0.10.1: anche il gestore della stampante registra stampe per gli altri
 await vai(m,'registra'); ok('Bruno (gestore): può scegliere tutti i soci', (await m.$$('#r-chi .scelta')).length===3);
-await m.tap('#r-chi [data-v=Carla]'); await m.selectOption('[data-campo=bobina_id]',pla.id); await m.fill('[data-campo=grammi]','3'); await m.fill('#r-desc','Lanciata da Bruno per Carla');
+await m.tap('#r-paga [data-v=Carla]'); await m.tap('#r-paga [data-v=Bruno]'); await m.selectOption('[data-campo=bobina_id]',pla.id); await m.fill('[data-campo=grammi]','3'); await m.fill('#r-desc','Lanciata da Bruno per Carla');
 await m.waitForTimeout(600); await m.tap('#r-salva'); await m.waitForTimeout(1500);
 const perCarla=(await api(m,'/stampe?limite=1000')).find(x=>x.descrizione==='Lanciata da Bruno per Carla');
 ok('Bruno (gestore): salva una stampa a nome di Carla', !!perCarla && perCarla.chi==='Carla' && perCarla.creata_da==='Bruno', m.errori.join(' | '));
+// 1.3.0: un regalo fatto in due (Carla e Anna), poi corretto in "tutti" e di nuovo in due
+await vai(a,'home'); await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',pla.id); await a.fill('[data-campo=grammi]','20'); await a.fill('#r-ore','2'); await a.fill('#r-desc','Regalo in due');
+await a.tap('#r-paga [data-v=Anna]'); await a.tap('#r-altri'); await a.fill('#r-dest','Luca'); await a.waitForTimeout(900);
+ok('In due: nota e anteprima con la quota', (await a.textContent('#r-paga-nota')).includes('a metà tra Anna e Carla') && (await a.textContent('#r-costo')).includes('Divisa tra Anna e Carla') && (await a.textContent('#r-costo')).includes('a testa'), await a.textContent('#r-costo'));
+await a.screenshot({path:FOTO+'/e2e_in_due.png',fullPage:true});
+await a.tap('#r-salva'); await a.waitForTimeout(1500);
+const inDue=async()=>(await api(z,'/stampe?limite=1000')).find(x=>x.descrizione==='Regalo in due');
+let due=await inDue();
+ok('In due: salvata con i soci scelti e il destinatario', !!due && due.soci.join()==='Anna,Carla' && !due.comune && due.destinatario==='Luca', JSON.stringify(due&&due.soci)+' '+a.errori.join(' | '));
+ok('In due: la pagina della stampa dice tra chi', (await a.textContent('#vista')).includes('Anna e Carla') && (await a.textContent('#vista')).includes('a testa'));
+await vai(z,'home'); ok('Home: "Anna + Carla"', (await z.textContent('#vista')).includes('Anna + Carla'));
+await vai(z,'archivio'); await z.selectOption('#a-chi','Anna'); await z.waitForTimeout(700);
+ok('Archivio: filtrando Anna compare anche quella in due', (await z.textContent('#vista')).includes('Regalo in due')); await z.selectOption('#a-chi',''); await z.waitForTimeout(500);
+await vai(z,'statistiche'); ok('Statistiche: spiega le stampe divise', (await z.textContent('#vista')).includes('divisa tra alcuni soci'));
+await vai(a,'stampa/'+due.id); await a.tap('#s-modifica'); await a.waitForTimeout(900);
+ok('Modifica: ritrova i due scelti', (await a.$$eval('#r-paga [data-v][aria-pressed=true]',e=>e.map(x=>x.dataset.v))).sort().join(',')==='Anna,Carla');
+await a.tap('#r-paga [data-tutti]'); await a.waitForTimeout(500); await a.tap('#r-salva'); await a.waitForTimeout(1300); due=await inDue();
+ok('Modifica: da due a tutti', due.comune && !due.soci.length, a.errori.join(' | '));
+await vai(a,'stampa/'+due.id); await a.tap('#s-modifica'); await a.waitForTimeout(900); await a.tap('#r-paga [data-v=Bruno]'); await a.waitForTimeout(500); await a.tap('#r-salva'); await a.waitForTimeout(1300); due=await inDue();
+ok('Modifica: da tutti a due togliendo un nome', !due.comune && due.soci.join()==='Anna,Carla', a.errori.join(' | '));
 // più grammi di quelli rimasti: l'app chiede conferma prima di salvare
 await vai(a,'registra'); await a.selectOption('[data-campo=bobina_id]',pla.id); await a.fill('[data-campo=grammi]','5000'); await a.fill('#r-desc','Troppo filamento');
 await a.waitForTimeout(700); await a.tap('#r-salva'); await a.waitForTimeout(1200);
@@ -422,7 +448,7 @@ await vai(z,'home'); ok('Home: senza copertina resta lo sfondo neutro', !(await 
 await vai(a,'impostazioni'); ok("Carla (né gestore né admin): niente sezione Posizioni", !(await a.$('#i-posti')));
 await vai(m,'impostazioni'); ok("Bruno (gestore): sezione Posizioni con i cinque posti", (await m.$$('#i-posti .lista .riga')).length===5);
 await m.tap('#b-posto-nuovo'); await m.waitForTimeout(400); await m.fill('#po-nome','Rullo');
-ok("Bruno: aggiunge la posizione Rullo", await salva(m) && (await api(m,'/posizioni')).slot.map(p=>p.slot).join(',')==='Slot 1,Slot 2,Slot 3,Slot 4,Esterno,Rullo', m.errori.join(' | '));
+ok("Bruno: aggiunge la posizione Rullo", await salva(m) && (await api(m,'/posizioni')).slot.map(p=>p.slot).join(',')==='A1,A2,A3,A4,Esterno,Rullo', m.errori.join(' | '));
 let rullo=(await api(m,'/posizioni')).slot.find(p=>p.slot==='Rullo').id;
 await vai(m,'impostazioni'); await m.tap(`[data-posto-nome="${rullo}"]`); await m.waitForTimeout(400); await m.fill('#po-nome','Rullo laterale');
 ok("Bruno: rinomina in Rullo laterale", await salva(m) && (await api(m,'/posizioni')).slot.some(p=>p.slot==='Rullo laterale'), m.errori.join(' | '));
@@ -432,6 +458,32 @@ await vai(m,'bobine'); ok("Magazzino: la posizione nuova compare tra quelle in s
 await vai(m,'impostazioni'); await m.tap(`[data-posto-togli="${rullo}"]`); await m.waitForTimeout(400);
 ok("Bruno: toglie la posizione vuota", await salva(m) && !(await api(m,'/posizioni')).slot.some(p=>p.id===rullo), m.errori.join(' | '));
 await vai(z,'impostazioni'); ok("Anna (amministratrice): vede la sezione Posizioni", !!(await z.$('#i-posti')));
+
+// ===== 1.2.0: secondo AMS, posizioni smontate =====
+{
+const rivai=async(p,h)=>{ await vai(p,'home'); await vai(p,h); };
+await rivai(m,'impostazioni'); await m.tap('#b-posto-ams'); await m.waitForTimeout(400);
+ok('Bruno: aggiunge il secondo AMS (B1–B4)', await salva(m) && (await api(m,'/posizioni')).slot.filter(p=>p.gruppo==='AMS 2').map(p=>p.slot).join(',')==='B1,B2,B3,B4', m.errori.join(' | '));
+await rivai(m,'bobine');
+ok('Magazzino: posizioni divise per gruppo', (await m.$$eval('.gruppo-slot .etichetta-sezione',e=>e.map(x=>x.textContent))).join(',')==='AMS 1,AMS 2,Esterno');
+const est=(await api(m,'/posizioni')).slot.find(p=>p.slot==='Esterno');
+m.atteso=(r)=>r.status()===409&&r.url().includes('/montato');
+await rivai(m,'impostazioni'); await m.tap(`[data-posto-montato="${est.id}"]`); await m.waitForTimeout(1200);
+if (await aperto(m)) await salva(m);                       // dentro c'era una bobina: conferma
+await m.waitForTimeout(600); m.atteso=null; m.attesi=[];
+ok('Bruno: smonta il supporto esterno', !(await api(m,'/posizioni')).slot.some(p=>p.id===est.id) && (await api(m,'/posizioni')).tutte.find(p=>p.id===est.id).montato===false, m.errori.join(' | '));
+await rivai(m,'bobine');
+ok('Magazzino: il supporto smontato non compare', !(await m.$$eval('.slot figcaption b',e=>e.map(x=>x.textContent))).includes('Esterno'));
+await rivai(m,'impostazioni'); await m.tap(`[data-posto-montato="${est.id}"]`); await m.waitForTimeout(1200);
+ok('Bruno: rimonta il supporto esterno com\'era', (await api(m,'/posizioni')).slot.some(p=>p.id===est.id&&p.slot==='Esterno'), m.errori.join(' | '));
+await rivai(m,'impostazioni'); await m.tap('[data-gruppo-montato="AMS 2"]'); await m.waitForTimeout(1200);
+ok('Bruno: smonta tutto l\'AMS 2', !(await api(m,'/posizioni')).slot.some(p=>p.gruppo==='AMS 2'), m.errori.join(' | '));
+// una stampa con l'ugello indicato (senza .3mf): le righe per ugello compaiono solo se almeno una stampa lo indica
+const bobU=(await api(z,'/bobine')).bobine.find(b=>b.stato==='attivo');
+const conU=await posta(z,'/stampe',{consumi:[{bobina_id:bobU.id,grammi:'5'}],ore:'1',descrizione:'Prova ugello destro',tecnica:{ugello_lato:'destro'}});
+await rivai(z,'statistiche');
+ok('Statistiche: ore per ugello nella sezione macchina', conU.stato===201 && (await z.textContent('#vista')).includes('Ugello destro'), JSON.stringify(conU.stato));
+}
 
 // ===== 1.1.0: come pagarmi, Paga, chiusura dei conti, Excel, resoconto del mese, "Stampata ✓" =====
 {
@@ -472,6 +524,52 @@ await a.tap('#r-salva'); await a.waitForTimeout(1500);
 ok('Carla: salva la stampa e l\'avviso sparisce', (await api(a,'/riepilogo')).da_registrare.length===0 && (await api(a,'/stampe')).some(s=>s.descrizione==='Da prenotazione'), a.errori.join(' | '));
 }
 
+// ===== 1.4.0: visualizzatore 3D (dal G-code, dai progetti, da un file del telefono mai caricato) =====
+const f3d=require('./file3d.js');
+const esito3d=async(p)=>{ await p.waitForFunction(()=>['pronto','errore'].includes(document.querySelector('#vista3d')?.dataset.stato),null,{timeout:60000}).catch(()=>{}); await p.waitForTimeout(150);
+  return p.evaluate(()=>({stato:document.querySelector('#vista3d')?.dataset.stato, testo:document.querySelector('#v3-stato')?.textContent.trim(), misure:document.querySelector('#v3-misure')?.textContent, comandi:document.querySelector('#v3-comandi')?.textContent.replace(/\s+/g,' ')||''})); };
+const scegli3d=async(p,id,v)=>{ await p.selectOption(id,v); await p.waitForTimeout(80); return esito3d(p); };
+const colore3d=(p)=>p.$$eval('.v3-colori .punto',e=>e.map(x=>x.getAttribute('style')).join(' '));
+// quanti pixel del modello si vedono e di che colore sono in media (la tela va letta nello stesso fotogramma: si passa dalla schermata)
+const media3d=async(p)=>{ const b=(await p.locator('#v3-tela').screenshot()).toString('base64'); return p.evaluate(async(b)=>{ const i=new Image(); i.src='data:image/png;base64,'+b; await i.decode(); const c=document.createElement('canvas'); c.width=i.width; c.height=i.height; const x=c.getContext('2d'); x.drawImage(i,0,0); const d=x.getImageData(0,0,c.width,c.height).data; let r=0,v=0,bl=0; for(let k=0;k<d.length;k+=4){ const m=Math.max(d[k],d[k+1],d[k+2]),n=Math.min(d[k],d[k+1],d[k+2]); if(m-n<60) continue; if(d[k]===m) r++; else if(d[k+1]===m) v++; else bl++; } return {rossi:r,verdi:v,blu:bl}; },b); };
+await vai(a,'stampa/'+pc.id);
+await a.setInputFiles('#s-file',[{name:'cubo.gcode.3mf',mimeType:'model/3mf',buffer:f3d.gcode()},{name:'vuoto.3mf',mimeType:'model/3mf',buffer:f3d.senzaNiente()},{name:'altro.stl',mimeType:'model/stl',buffer:Buffer.from('solid x\nendsolid x\n')}]);
+await a.waitForSelector('[data-vedi3d]',{timeout:15000}).catch(()=>{}); await a.waitForTimeout(500);
+ok('"Vedi in 3D" solo sui .3mf', (await a.$$('[data-vedi3d]')).length===2, a.errori.join(' | '));
+const det3=await api(a,'/stampe/'+pc.id), idCubo=det3.allegati.find(x=>x.nome==='cubo.gcode.3mf').id, idVuoto=det3.allegati.find(x=>x.nome==='vuoto.3mf').id;
+await a.tap(`[data-vedi3d="${idCubo}"]`); let v3=await esito3d(a);
+ok('3D dal G-code: misure e strati giusti', v3.stato==='pronto' && v3.misure==='20 × 20 × 10 mm' && v3.comandi.includes('Strato 50 di 50'), JSON.stringify(v3)+a.errori.join(' | '));
+ok('3D dal G-code: colore del filamento caricato all\'avvio (blu)', (await colore3d(a)).includes('#0000FF') && !(await colore3d(a)).includes('#FF0000'), await colore3d(a));
+let px=await media3d(a); ok('3D: il pezzo blu è disegnato davvero', px.blu>3000 && px.rossi<500, JSON.stringify(px));
+await a.screenshot({path:FOTO+'/e2e_3d_gcode.png'});
+await a.$eval('#v3-strato',e=>{ e.value=10; e.dispatchEvent(new Event('input')); }); await a.waitForTimeout(200);
+const px2=await media3d(a); ok('3D: il cursore taglia agli strati scelti', (await a.textContent('#v3-quale')).includes('Strato 10 di 50 · altezza 2 mm') && px2.blu>300 && px2.blu<px.blu, JSON.stringify(px2));
+v3=await scegli3d(a,'#v3-piatto','2'); ok('3D: secondo piatto, con i supporti da accendere', v3.misure==='30 × 30 × 2 mm' && v3.comandi.includes('Supporti') && (await colore3d(a)).includes('#FF0000'), JSON.stringify(v3));
+await a.tap('[data-tipo3d="2"]'); ok('3D: supporti accesi', await a.isChecked('[data-tipo3d="2"]'));
+await a.goBack(); await a.waitForTimeout(300);
+ok('Indietro chiude il modello, non la pagina', !(await a.$('#vista3d')) && (await a.evaluate(()=>location.hash))==='#/stampa/'+encodeURIComponent(pc.id) && await a.isVisible('[data-vedi3d]'));
+await a.tap(`[data-vedi3d="${idVuoto}"]`); v3=await esito3d(a); ok('3D: file senza forma né G-code spiegato', v3.stato==='errore' && v3.testo.includes('non c\'è niente da mostrare') && await a.isVisible('#v3-stato img'), JSON.stringify(v3));
+await a.tap('#v3-chiudi'); await a.waitForTimeout(300); ok('Chiudi chiude il modello', !(await a.$('#vista3d')));
+// un file del telefono: si guarda senza mandare nulla al server
+await vai(a,'archivio'); const rete=[]; const conta=(r)=>rete.push(r.method()+' '+r.url().replace(U,'')); a.on('request',conta);
+const locale=async(nome,buffer)=>{ await a.setInputFiles('#a-3d-file',{name:nome,mimeType:'model/3mf',buffer}); return esito3d(a); };
+const via=async()=>{ await a.tap('#v3-chiudi'); await a.waitForTimeout(200); };
+v3=await locale('progetto.3mf',f3d.progetto());
+ok('Progetto: si vede solo il piatto 1, parte negativa esclusa', v3.misure==='20 × 20 × 30 mm' && v3.comandi.includes('2 pezzi') && v3.comandi.includes('parti negative'), JSON.stringify(v3));
+ok('Progetto: nomi dei pezzi come testo, mai come codice', v3.comandi.includes('Base <b>grande</b>') && !(await a.$('.v3-pezzi b')));
+const c1=await media3d(a); await a.tap('#vista3d summary'); await a.waitForTimeout(150); await a.tap('[data-pezzo3d="1"]'); await a.waitForTimeout(200); await a.tap('#vista3d summary'); await a.waitForTimeout(200); const c2=await media3d(a);
+ok('Progetto: un pezzo si nasconde', c1.verdi>500 && c2.verdi<50, JSON.stringify([c1,c2]));
+await a.screenshot({path:FOTO+'/e2e_3d_progetto.png'});
+v3=await scegli3d(a,'#v3-piatto','2'); ok('Progetto: piatto 2 con la seconda copia e il cubo', v3.misure==='70 × 30 × 30 mm' && v3.comandi.includes('3 pezzi'), JSON.stringify(v3)); await via();
+v3=await locale('generico.3mf',f3d.generico()); ok('3mf generico in centimetri, colore dal materiale', v3.misure==='20 × 20 × 20 mm' && (await colore3d(a)).includes('#123456'), JSON.stringify(v3)); await via();
+for (const [nome,frase] of [['finto','Non è un file .3mf valido'],['troncato','Non è un file .3mf valido'],['ciclico','non è valida'],['indiciRotti','danneggiato'],['gonfiato','troppo grande']]) {
+  v3=await locale(nome+'.3mf',f3d[nome]()); ok(`3D: file "${nome}" → messaggio chiaro`, v3.stato==='errore' && v3.testo.includes(frase), JSON.stringify(v3)); await via(); }
+a.off('request',conta); ok('"Apri un file 3D" non manda nulla al server', rete.every(x=>x.startsWith('GET /lavoro/lettore.js')), [...new Set(rete)].join(' '));
+for (let i=0;i<10;i++) { await locale('x.gcode.3mf',f3d.gcode()); await via(); }
+v3=await locale('x.gcode.3mf',f3d.gcode()); ok('Dieci aperture di seguito, poi si apre ancora', v3.stato==='pronto', JSON.stringify(v3)); await via();
+await vai(m,'home'); await vai(m,'stampa/'+pc.id); await m.tap(`[data-vedi3d="${idCubo}"]`); v3=await esito3d(m); ok('Bruno vede in 3D il file di Carla', v3.misure==='20 × 20 × 10 mm', m.errori.join(' | ')); await m.goBack(); await m.waitForTimeout(200);
+ok('Nessun errore dalle pagine del 3D', !a.errori.length && !m.errori.length, a.errori.concat(m.errori).join(' | '));
+
 // ===== 0.8.1: layout PC su schermo largo, e scelta Telefono/PC =====
 const ctxPc=await b.newContext({viewport:{width:1440,height:900},locale:'it-IT'}); const w=await ctxPc.newPage(); w.errori=[];
 w.on('pageerror',e=>w.errori.push(e.message));
@@ -480,6 +578,10 @@ ok('PC: layout automatico "pc"', (await w.evaluate(()=>document.documentElement.
 ok('PC: barra laterale con Conti e Impostazioni', await w.isVisible('#barra a[data-tab=conti]') && await w.isVisible('#barra a[data-tab=impostazioni]'));
 await w.goto(U+'/#/archivio'); await w.waitForTimeout(1000);
 ok('PC: Archivio a tabella', (await w.$$('table.tabella tbody tr')).length===(await api(w,'/stampe?limite=1000')).length);
+for (const l of [1100,1280,1366,1440,1600,1912]) { await w.setViewportSize({width:l,height:900}); await w.waitForTimeout(250);
+  const t=await w.evaluate(()=>{ const c=document.querySelector('.tabella-contenitore'); return {largo:c.scrollWidth-c.clientWidth, costo:!!document.querySelector('th[data-ord=costo]').offsetWidth, grammi:!!document.querySelector('th[data-ord=grammi]').offsetWidth}; });
+  ok(`PC a ${l} px: il Costo non copre i Grammi`, t.largo<=0 && t.costo && t.grammi, JSON.stringify(t)); }
+await w.setViewportSize({width:1440,height:900}); await w.waitForTimeout(300);
 await w.click('th[data-ord=grammi]'); await w.waitForTimeout(600);
 const grammi=await w.$$eval('table.tabella tbody tr td.num:first-of-type',e=>e.map(x=>parseFloat(x.textContent)));
 ok('PC: ordinamento per grammi', grammi.every((g,i)=>i===0||grammi[i-1]>=g), grammi.join(','));

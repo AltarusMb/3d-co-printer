@@ -9,9 +9,10 @@ from decimal import Decimal
 from fastapi import Depends, HTTPException
 
 from ..comune import SOGLIA_QUASI_FINITA, eur, nuovo_id
-from ..db import adesso, componi_nome, registra
+from ..db import GRUPPO_ESTERNO, adesso, componi_nome, registra
 from ..schemi import (BobinaIn, BobinaModificaIn, CAMPI_ECONOMICI, CAMPI_NOME, ConfermaIn, CorrezioneIn,
-    GestoreIn, PosizioneIn, PostoIn, SceltaSpool, SpoolIn, SpoolModificaIn, SpostaPostoIn, TUTTI)
+    GestoreIn, GruppoMontatoIn, MontatoIn, PosizioneIn, PostoIn, PostoModificaIn, SceltaSpool, SpoolIn, SpoolModificaIn,
+    SpostaPostoIn, TUTTI)
 from ..servizi import carica_dati, carica_regole
 
 
@@ -60,7 +61,7 @@ def monta(app, nucleo) -> None:
     # così la versione precedente (ritorno indietro) vede le stesse bobine in stampante.
 
     def _slot_di(c, bid: str) -> str | None:
-        r = c.execute("SELECT nome FROM posti WHERE materiale_id = ? AND attivo = 1", (bid,)).fetchone()
+        r = c.execute("SELECT nome FROM posti WHERE materiale_id = ? AND attivo = 1 AND montato = 1", (bid,)).fetchone()
         return r["nome"] if r else None
 
     def _togli_bobina(c, bid: str, chi: str) -> None:
@@ -75,15 +76,15 @@ def monta(app, nucleo) -> None:
         if posto["slot_vecchio"]:
             c.execute("UPDATE posizioni SET materiale_id = ?, aggiornata = ?, da = ? WHERE slot = ?", (bid, ora, chi, posto["slot_vecchio"]))
 
-    def _posto(c, rif: str):
-        """Un posto attivo, per id o per nome."""
+    def _posto(c, rif: str, anche_smontati: bool = True):
+        """Un posto attivo (montato o no), per id o per nome."""
         r = c.execute("SELECT * FROM posti WHERE attivo = 1 AND (id = ? OR nome = ?)", (rif, rif)).fetchone()
         if not r:
             raise HTTPException(404, "Posizione inesistente")
         return r
 
     def bobine_in_stampante(c) -> set:
-        return {r["materiale_id"] for r in c.execute("SELECT materiale_id FROM posti WHERE attivo = 1 AND materiale_id IS NOT NULL")}
+        return {r["materiale_id"] for r in c.execute("SELECT materiale_id FROM posti WHERE attivo = 1 AND montato = 1 AND materiale_id IS NOT NULL")}
 
     def puo_esaurire(c, u, b) -> bool:
         return b["pagata_da"] == u["nome"] or bool(u["admin"]) or u["nome"] == gestore_attuale(c)
@@ -167,7 +168,7 @@ def monta(app, nucleo) -> None:
         usate = {r["bobina_id"] for r in c.execute("SELECT DISTINCT bobina_id FROM consumi JOIN stampe s ON s.id = stampa_id WHERE s.bozza = 0")}
         spool_di = {r["materiale_id"]: r for r in c.execute(
             "SELECT a.materiale_id, s.* FROM associazioni a JOIN spool s ON s.id = a.spool_id WHERE a.liberato_at IS NULL")}
-        slot_di = {r["materiale_id"]: r["nome"] for r in c.execute("SELECT nome, materiale_id FROM posti WHERE attivo = 1 AND materiale_id IS NOT NULL")}
+        slot_di = {r["materiale_id"]: r["nome"] for r in c.execute("SELECT nome, materiale_id FROM posti WHERE attivo = 1 AND montato = 1 AND materiale_id IS NOT NULL")}
         righe = c.execute("SELECT * FROM bobine" + ("" if tutte else " WHERE stato = 'attivo'")
                           + " ORDER BY stato = 'attivo' DESC, comune DESC, nome").fetchall()
         out = []
@@ -409,22 +410,28 @@ def monta(app, nucleo) -> None:
 
     # --- posizioni della stampante: cosa c'è dentro (solo il gestore) e quali sono (gestore e amministratore) ---
 
-    def _posti_json(c) -> list:
+    def _posti_json(c, anche_smontati: bool = False) -> list:
         bob = {b["id"]: b for b in _bobine_json(c, False)}
-        return [{"id": r["id"], "slot": r["nome"], "materiale": bob.get(r["materiale_id"]), "aggiornata": r["aggiornata"], "da": r["da"]}
-                for r in c.execute("SELECT * FROM posti WHERE attivo = 1 ORDER BY ordine")]
+        filtro = "" if anche_smontati else " AND montato = 1"
+        return [{"id": r["id"], "slot": r["nome"], "gruppo": r["gruppo"], "montato": bool(r["montato"]),
+                 "materiale": bob.get(r["materiale_id"]), "aggiornata": r["aggiornata"], "da": r["da"]}
+                for r in c.execute(f"SELECT * FROM posti WHERE attivo = 1{filtro} ORDER BY ordine")]
 
     @app.get("/api/posizioni")
     def elenco_posizioni(u=Depends(utente), c=Depends(db)):
+        """`slot`: le posizioni montate (quelle in cui si mettono le bobine); `tutte`: anche quelle smontate (1.2.0)."""
         g = gestore_attuale(c)
         return {"gestore": g, "sono_gestore": u["nome"] == g, "puo_configurare": u["nome"] == g or bool(u["admin"]),
-                "config_versione": int(impostazione(c, "config_versione", "0")), "slot": _posti_json(c)}
+                "config_versione": int(impostazione(c, "config_versione", "0")), "slot": _posti_json(c),
+                "tutte": _posti_json(c, anche_smontati=True)}
 
     @app.put("/api/posizioni/{rif}")
     def cambia_posizione(rif: str, dati: PosizioneIn, u=Depends(utente), c=Depends(db)):
         posto = _posto(c, rif)
         slot = posto["nome"]
         richiedi_gestore(c, u)
+        if not posto["montato"]:
+            raise HTTPException(409, f"{slot} è smontata: prima la si rimonta (Impostazioni → Posizioni della stampante)")
         attuale = posto["materiale_id"]
         nome = lambda bid: c.execute("SELECT nome FROM bobine WHERE id = ?", (bid,)).fetchone()["nome"] if bid else None
         if dati.materiale_id == attuale:
@@ -461,6 +468,10 @@ def monta(app, nucleo) -> None:
             raise HTTPException(409, f"C'è già una posizione che si chiama {nome}")
         return nome
 
+    def _gruppo(testo: str | None) -> str | None:
+        g = " ".join((testo or "").split())
+        return g or None
+
     @app.post("/api/posti", status_code=201)
     def nuovo_posto(dati: PostoIn, u=Depends(utente), c=Depends(db)):
         _richiedi_configuratore(c, u)
@@ -469,18 +480,83 @@ def monta(app, nucleo) -> None:
             raise HTTPException(409, "Al massimo 32 posizioni")
         ordine = c.execute("SELECT coalesce(max(ordine), 0) + 1 FROM posti").fetchone()[0]
         pid = nuovo_id("posto")
-        c.execute("INSERT INTO posti(id, nome, ordine) VALUES (?,?,?)", (pid, nome, ordine))
-        registra(c, u["nome"], "posizione aggiunta", {"id": pid, "nome": nome})
+        c.execute("INSERT INTO posti(id, nome, ordine, gruppo) VALUES (?,?,?,?)", (pid, nome, ordine, _gruppo(dati.gruppo)))
+        registra(c, u["nome"], "posizione aggiunta", {"id": pid, "nome": nome, "gruppo": _gruppo(dati.gruppo)})
         return {"id": pid, "nome": nome}
 
-    @app.put("/api/posti/{pid}")
-    def rinomina_posto(pid: str, dati: PostoIn, u=Depends(utente), c=Depends(db)):
+    @app.post("/api/posti/ams", status_code=201)
+    def nuovo_ams(u=Depends(utente), c=Depends(db)):
+        """Un AMS in più (1.2.0): gruppo "AMS n" con quattro posizioni (B1–B4, C1–C4…), prima del supporto esterno."""
         _richiedi_configuratore(c, u)
-        posto = _posto(c, pid)
-        nome = _nome_posto_libero(c, dati.nome, tranne=posto["id"])
-        c.execute("UPDATE posti SET nome = ? WHERE id = ?", (nome, posto["id"]))
-        registra(c, u["nome"], "posizione rinominata", {"id": posto["id"], "prima": posto["nome"], "dopo": nome})
-        return {"id": posto["id"], "nome": nome}
+        gruppi = {r["gruppo"] for r in c.execute("SELECT DISTINCT gruppo FROM posti WHERE attivo = 1 AND gruppo LIKE 'AMS %'")}
+        n = next(i for i in range(1, 27) if f"AMS {i}" not in gruppi)
+        lettera = chr(ord("A") + n - 1)
+        nomi = [f"{lettera}{i}" for i in range(1, 5)]
+        for x in nomi:
+            _nome_posto_libero(c, x)
+        if c.execute("SELECT count(*) FROM posti WHERE attivo = 1").fetchone()[0] + 4 > 32:
+            raise HTTPException(409, "Al massimo 32 posizioni")
+        # dopo l'ultima posizione che non è del supporto esterno: l'esterno resta in fondo
+        base = c.execute("SELECT coalesce(max(ordine), 0) FROM posti WHERE coalesce(gruppo, '') != ?", (GRUPPO_ESTERNO,)).fetchone()[0]
+        c.execute("UPDATE posti SET ordine = ordine + 4 WHERE ordine > ?", (base,))
+        ids = []
+        for i, x in enumerate(nomi, 1):
+            pid = nuovo_id("posto")
+            c.execute("INSERT INTO posti(id, nome, ordine, gruppo) VALUES (?,?,?,?)", (pid, x, base + i, f"AMS {n}"))
+            ids.append(pid)
+        registra(c, u["nome"], "AMS aggiunto", {"gruppo": f"AMS {n}", "posizioni": nomi})
+        return {"gruppo": f"AMS {n}", "posizioni": nomi, "ids": ids}
+
+    @app.put("/api/posti/{pid}")
+    def rinomina_posto(pid: str, dati: PostoModificaIn, u=Depends(utente), c=Depends(db)):
+        """Nome e gruppo di una posizione (anche smontata)."""
+        _richiedi_configuratore(c, u)
+        posto = _posto(c, pid, anche_smontati=True)
+        nome = _nome_posto_libero(c, dati.nome, tranne=posto["id"]) if dati.nome is not None else posto["nome"]
+        gruppo = _gruppo(dati.gruppo) if dati.gruppo is not None else posto["gruppo"]
+        c.execute("UPDATE posti SET nome = ?, gruppo = ? WHERE id = ?", (nome, gruppo, posto["id"]))
+        if nome != posto["nome"]:
+            registra(c, u["nome"], "posizione rinominata", {"id": posto["id"], "prima": posto["nome"], "dopo": nome})
+        if gruppo != posto["gruppo"]:
+            registra(c, u["nome"], "posizione spostata in un gruppo", {"nome": nome, "prima": posto["gruppo"], "dopo": gruppo})
+        return {"id": posto["id"], "nome": nome, "gruppo": gruppo}
+
+    def _cambia_montato(c, u, posti: list, montato: bool, conferma: bool) -> list:
+        """Smonta o rimonta: una bobina dentro una posizione che si smonta torna in magazzino (solo con conferma)."""
+        piene = [p for p in posti if not montato and p["materiale_id"]]
+        if piene and not conferma:
+            nomi = ", ".join(f"{p['nome']} ({c.execute('SELECT nome FROM bobine WHERE id = ?', (p['materiale_id'],)).fetchone()['nome']})" for p in piene)
+            raise HTTPException(409, f"Dentro ci sono bobine: {nomi}. Confermi? Torneranno in magazzino con il loro spool.")
+        for p in piene:
+            _togli_bobina(c, p["materiale_id"], u["nome"])
+        cambiati = [p["nome"] for p in posti if bool(p["montato"]) != montato]
+        for p in posti:
+            c.execute("UPDATE posti SET montato = ? WHERE id = ?", (int(montato), p["id"]))
+        if piene or cambiati:
+            _cambia_configurazione(c)
+        if cambiati:
+            registra(c, u["nome"], "posizioni montate" if montato else "posizioni smontate",
+                     {"posizioni": cambiati, "tornate_in_magazzino": [p["materiale_id"] for p in piene]})
+        return cambiati
+
+    @app.post("/api/posti/{pid}/montato")
+    def monta_posto(pid: str, dati: MontatoIn, u=Depends(utente), c=Depends(db)):
+        _richiedi_configuratore(c, u)
+        posto = _posto(c, pid, anche_smontati=True)
+        if not dati.montato and c.execute("SELECT count(*) FROM posti WHERE attivo = 1 AND montato = 1 AND id != ?", (posto["id"],)).fetchone()[0] == 0:
+            raise HTTPException(409, "La stampante ha almeno una posizione montata")
+        return {"ok": True, "cambiate": _cambia_montato(c, u, [posto], dati.montato, dati.conferma)}
+
+    @app.post("/api/gruppi/montato")
+    def monta_gruppo(dati: GruppoMontatoIn, u=Depends(utente), c=Depends(db)):
+        _richiedi_configuratore(c, u)
+        posti = c.execute("SELECT * FROM posti WHERE attivo = 1 AND gruppo = ?", (dati.gruppo,)).fetchall()
+        if not posti:
+            raise HTTPException(404, f"Nessuna posizione nel gruppo {dati.gruppo}")
+        ids = {p["id"] for p in posti}
+        if not dati.montato and not any(r["id"] not in ids for r in c.execute("SELECT id FROM posti WHERE attivo = 1 AND montato = 1")):
+            raise HTTPException(409, "La stampante ha almeno una posizione montata")
+        return {"ok": True, "cambiate": _cambia_montato(c, u, posti, dati.montato, dati.conferma)}
 
     @app.post("/api/posti/{pid}/sposta")
     def sposta_posto(pid: str, dati: SpostaPostoIn, u=Depends(utente), c=Depends(db)):

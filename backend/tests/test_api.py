@@ -135,6 +135,19 @@ class TestRegistrazioneEVersione(unittest.TestCase):
             self.assertIn("no-cache", cl.get(f"/js/{nome}.js?v={__version__}").headers["cache-control"])
         self.assertEqual(cl.get("/api/versione").headers["cache-control"], "no-store")
 
+    def test_lettore_3d(self):
+        """1.4.0: il Web Worker del visualizzatore sta in web/lavoro/ (non lo carica index.html) e la regola di sicurezza lo ammette."""
+        import os
+        from app import __version__
+        web = os.path.join(os.path.dirname(__file__), "..", "web")
+        with open(os.path.join(web, "js", "visualizzatore.js"), encoding="utf-8") as f:
+            self.assertIn('new Worker("/lavoro/lettore.js?v=" + encodeURIComponent(VERSIONE_APP))', f.read())
+        r = TestClient(self.app).get(f"/lavoro/lettore.js?v={__version__}")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("javascript", r.headers["content-type"])
+        self.assertIn("no-cache", r.headers["cache-control"])
+        self.assertIn("worker-src 'self'", r.headers["content-security-policy"])
+
     def test_versione_e_changelog(self):
         from app import __version__
         cl = TestClient(self.app)
@@ -343,7 +356,7 @@ class TestMagazzino(Base):
         self.assertIsNone(d["spool"])
         self.assertFalse(d["caricabile"])
         self.assertEqual(d["nome"], "PETG Rosso")
-        r = self.carica("Slot 1", b)
+        r = self.carica("A1", b)
         self.assertEqual(r.status_code, 409)
         self.assertIn("non ha uno spool", r.json()["detail"])
 
@@ -415,14 +428,14 @@ class TestMagazzino(Base):
         b = self.bobina()
         s = self.spool()
         self.c["Bruno"].post(f"/api/bobine/{b}/spool", json={"modo": "esistente", "spool_id": s})
-        self.assertEqual(self.carica("Slot 2", b).status_code, 200)
-        self.assertEqual(self.bob(b)["slot"], "Slot 2")
-        self.assertEqual(self.carica("Slot 2", None).status_code, 200)
+        self.assertEqual(self.carica("A2", b).status_code, 200)
+        self.assertEqual(self.bob(b)["slot"], "A2")
+        self.assertEqual(self.carica("A2", None).status_code, 200)
         d = self.bob(b)
         self.assertIsNone(d["slot"])
         self.assertEqual(d["spool"]["id"], s)
         # una bobina caricata non perde lo spool nemmeno scrivendo nel database
-        self.carica("Slot 3", b)
+        self.carica("A3", b)
         import sqlite3
         with self.assertRaises(sqlite3.IntegrityError):
             self.app.state.conn.execute("UPDATE associazioni SET liberato_at = 'x' WHERE materiale_id = ?", (b,))
@@ -432,18 +445,18 @@ class TestMagazzino(Base):
         nero, bianco = self.bobina(materiale="PLA", colore_nome="Nero"), self.bobina(colore_nome="Bianco")
         for b in (nero, bianco):
             self.c["Bruno"].post(f"/api/bobine/{b}/spool", json={"modo": "nuovo", "nuovo": {"marca": "Bambu Lab"}})
-        self.carica("Slot 1", nero)
+        self.carica("A1", nero)
         v = self.c["Bruno"].get("/api/posizioni").json()["config_versione"]
-        r = self.carica("Slot 1", bianco)
+        r = self.carica("A1", bianco)
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json()["detail"], "Slot 1 contiene PLA Nero. Vuoi sostituirlo con PETG Bianco? "
+        self.assertEqual(r.json()["detail"], "A1 contiene PLA Nero. Vuoi sostituirlo con PETG Bianco? "
                                              "PLA Nero tornerà in magazzino, mantenendo il suo spool.")
         pos = self.c["Bruno"].get("/api/posizioni").json()
         self.assertEqual((pos["slot"][0]["materiale"]["id"], pos["config_versione"]), (nero, v))   # Annulla: nulla cambia
-        r = self.carica("Slot 1", bianco, sostituisci=True)
+        r = self.carica("A1", bianco, sostituisci=True)
         self.assertEqual((r.status_code, r.json()["tornata_in_magazzino"]), (200, "PLA Nero"))
         pos = self.c["Bruno"].get("/api/posizioni").json()
-        self.assertEqual([p["slot"] for p in pos["slot"]], ["Slot 1", "Slot 2", "Slot 3", "Slot 4", "Esterno"])
+        self.assertEqual([p["slot"] for p in pos["slot"]], ["A1", "A2", "A3", "A4", "Esterno"])
         self.assertEqual(pos["slot"][0]["materiale"]["id"], bianco)
         self.assertEqual(pos["config_versione"], v + 1)
         self.assertIsNotNone(self.bob(nero)["spool"])                     # il nero tiene il suo spool
@@ -457,13 +470,13 @@ class TestMagazzino(Base):
         b = self.bobina()
         self.c["Bruno"].post(f"/api/bobine/{b}/spool", json={"modo": "nuovo", "nuovo": {"marca": "Bambu Lab"}})
         for chi in ("Carla", "Anna"):                                 # anche l'admin (Decisioni D4)
-            self.assertEqual(self.carica("Slot 1", b, chi=chi).status_code, 403)
+            self.assertEqual(self.carica("A1", b, chi=chi).status_code, 403)
         self.assertFalse(self.c["Carla"].get("/api/posizioni").json()["sono_gestore"])
-        self.assertEqual(self.carica("Slot 1", b).status_code, 200)
+        self.assertEqual(self.carica("A1", b).status_code, 200)
         # una bobina ancora in stampante la può esaurire solo il gestore
         self.assertEqual(self.c["Anna"].post(f"/api/bobine/{b}/esaurita", json={"conferma": True}).status_code, 403)
         r = self.c["Bruno"].post(f"/api/bobine/{b}/esaurita", json={"conferma": True})
-        self.assertEqual(r.json()["slot_liberato"], "Slot 1")
+        self.assertEqual(r.json()["slot_liberato"], "A1")
         # cambio di gestore: solo l'admin
         self.assertEqual(self.c["Bruno"].put("/api/gestore", json={"nome": "Carla"}).status_code, 403)
         self.assertEqual(self.c["Anna"].put("/api/gestore", json={"nome": "Carla"}).status_code, 200)
@@ -509,10 +522,10 @@ class TestMagazzino(Base):
         self.assertEqual(z.get("/api/conti").json()["saldi"]["Bruno"], "0.00")
         # ora la bobina si elimina, anche se è caricata in stampante (lo slot si svuota)
         self.c["Carla"].post(f"/api/bobine/{b}/spool", json={"modo": "nuovo", "nuovo": {"marca": "Bambu Lab"}})
-        self.carica("Slot 3", b)
+        self.carica("A3", b)
         self.assertEqual(self.c["Carla"].delete(f"/api/bobine/{b}").status_code, 409)   # il proprietario no: è in stampante
         r = z.delete(f"/api/bobine/{b}")
-        self.assertEqual((r.status_code, r.json()["slot_liberato"]), (200, "Slot 3"))
+        self.assertEqual((r.status_code, r.json()["slot_liberato"]), (200, "A3"))
         self.assertIsNone(z.get("/api/posizioni").json()["slot"][2]["materiale"])
         # spool: solo l'admin lo elimina, e non se è occupato
         s = self.c["Carla"].get("/api/spool").json()["spool"][0]["id"]
@@ -624,12 +637,12 @@ class TestSchedaEArchivio(Base):
         self.assertEqual(self.c["Carla"].post("/api/stampe", json=self.scheda(b, ora_inizio="25:00")).status_code, 422)
         self.assertEqual(self.c["Carla"].post("/api/stampe", json=self.scheda(b, link_modello="javascript:alert(1)")).status_code, 422)
 
-    def test_motivo_solo_se_fallita_e_per_altri_non_comune(self):
+    def test_motivo_solo_se_fallita_e_regalo_anche_se_comune(self):
         b = self.bobina()
         sid = self.c["Carla"].post("/api/stampe", json=self.scheda(b, motivo_fallimento="spaghetti", comune=True,
                                                                   per_altri=True, destinatario="X")).json()["id"]
         d = self.c["Carla"].get(f"/api/stampe/{sid}").json()
-        self.assertEqual((d["motivo_fallimento"], d["per_altri"], d["destinatario"]), (None, False, None))
+        self.assertEqual((d["motivo_fallimento"], d["per_altri"], d["destinatario"]), (None, True, "X"))     # 1.3.0: un regalo può farlo tutto il gruppo
 
     def test_modifica_stampa_definitiva_con_registro(self):
         b = self.bobina()
@@ -854,7 +867,7 @@ class TestNovita090(Base):
     def pren(self, chi="Carla", inizio="2030-03-04T10:00", fine="2030-03-04T12:00", **kw):
         return self.c[chi].post("/api/prenotazioni", json={"inizio": inizio, "fine": fine, **kw})
 
-    def in_stampante(self, bid, slot="Slot 1"):
+    def in_stampante(self, bid, slot="A1"):
         s = self.c["Bruno"].post("/api/spool", json={"marca": "Bambu Lab"}).json()["id"]
         self.assertEqual(self.c["Bruno"].post(f"/api/bobine/{bid}/spool", json={"modo": "esistente", "spool_id": s}).status_code, 200)
         self.assertEqual(self.c["Bruno"].put(f"/api/posizioni/{slot}", json={"materiale_id": bid}).status_code, 200)
@@ -920,12 +933,12 @@ class TestNovita090(Base):
         # Pronto solo dal gestore e solo con il materiale davvero in stampante
         self.assertEqual(self.c["Anna"].post(f"/api/prenotazioni/{p2}/preparazione", json={"stato": "pronto"}).status_code, 403)
         self.assertEqual(self.c["Bruno"].post(f"/api/prenotazioni/{p2}/preparazione", json={"stato": "pronto"}).status_code, 409)
-        self.in_stampante(rosso, "Slot 2")
+        self.in_stampante(rosso, "A2")
         self.assertEqual(self.c["Bruno"].post(f"/api/prenotazioni/{p2}/preparazione", json={"stato": "pronto"}).status_code, 200)
         self.assertEqual(self.una(p2)["stato"], "pronto")
         # se poi cambia la configurazione, il "pronto" decade e torna la verifica
-        self.c["Bruno"].put("/api/posizioni/Slot 3", json={"materiale_id": None})
-        self.c["Bruno"].put("/api/posizioni/Slot 2", json={"materiale_id": None})
+        self.c["Bruno"].put("/api/posizioni/A3", json={"materiale_id": None})
+        self.c["Bruno"].put("/api/posizioni/A2", json={"materiale_id": None})
         self.assertEqual(self.una(p2)["stato"], "da_preparare")
         # rifiuto con nota
         self.assertEqual(self.c["Bruno"].post(f"/api/prenotazioni/{p3}/preparazione",
@@ -1584,6 +1597,15 @@ class TestCorrezioni0102(Base):
         self.assertEqual(fil, ["0.29", "0.30"])      # Bruno e Carla ad Anna: 2/3 di 0,89 = 0,59, non 0,60
         self.assertEqual(cor, ["0.03", "0.04"])      # Anna e Carla a Bruno: 2/3 di 0,105 = 0,07, non 0,08
 
+    def test_estratto_in_ordine_di_ora(self):
+        """1.4.0: più stampe nello stesso giorno, dalla più recente."""
+        b = self.bobina(chi="Anna")
+        for ora in ("20:00", "00:35", "23:10", "09:15", "14:40"):
+            r = self.c["Carla"].post("/api/stampe", json={"consumi": [{"bobina_id": b, "grammi": 10}], "ore": 1, "data": "2026-11-20", "ora_inizio": ora, "descrizione": ora})
+            self.assertEqual(r.status_code, 201, r.text)
+        e = [x["titolo"] for x in self.c["Anna"].get("/api/conti").json()["estratto"] if x["tipo"] == "stampa"]
+        self.assertEqual(e, ["23:10", "20:00", "14:40", "09:15", "00:35"])
+
     def test_costo_esatto_per_l_archivio(self):
         nero = self.bobina(chi="Bruno", materiale="PLA", prezzo="20", grammi=1000)          # 100 g = 2 € + 1 h di corrente 0,105
         for _ in range(2):
@@ -1621,7 +1643,7 @@ class TestPosti0110(Base):
         return {r["slot"]: r["materiale_id"] for r in self.app.state.conn.execute("SELECT slot, materiale_id FROM posizioni")}
 
     def test_nomi_di_partenza_e_permessi(self):
-        self.assertEqual([p["slot"] for p in self.posti()], ["Slot 1", "Slot 2", "Slot 3", "Slot 4", "Esterno"])
+        self.assertEqual([p["slot"] for p in self.posti()], ["A1", "A2", "A3", "A4", "Esterno"])
         pos = self.c["Carla"].get("/api/posizioni").json()
         self.assertFalse(pos["puo_configurare"])
         self.assertTrue(self.c["Anna"].get("/api/posizioni").json()["puo_configurare"])      # amministratrice
@@ -1630,12 +1652,12 @@ class TestPosti0110(Base):
         r = self.c["Anna"].post("/api/posti", json={"nome": "  Rullo   laterale "})
         self.assertEqual((r.status_code, r.json()["nome"]), (201, "Rullo laterale"))
         rullo = r.json()["id"]
-        self.assertEqual(self.c["Bruno"].post("/api/posti", json={"nome": "slot 1"}).status_code, 409)   # nome già usato
+        self.assertEqual(self.c["Bruno"].post("/api/posti", json={"nome": "a1"}).status_code, 409)   # nome già usato
         self.assertEqual(self.c["Bruno"].post("/api/posti", json={"nome": ""}).status_code, 422)
         self.assertEqual(self.c["Bruno"].put(f"/api/posti/{rullo}", json={"nome": "Esterno"}).status_code, 409)
         self.assertEqual(self.c["Bruno"].put(f"/api/posti/{rullo}", json={"nome": "Rullo"}).json()["nome"], "Rullo")
         self.assertEqual(self.c["Bruno"].post(f"/api/posti/{rullo}/sposta", json={"verso": "su"}).json()["cambiato"], True)
-        self.assertEqual([p["slot"] for p in self.posti()], ["Slot 1", "Slot 2", "Slot 3", "Slot 4", "Rullo", "Esterno"])
+        self.assertEqual([p["slot"] for p in self.posti()], ["A1", "A2", "A3", "A4", "Rullo", "Esterno"])
         primo = self.posti()[0]["id"]
         self.assertFalse(self.c["Bruno"].post(f"/api/posti/{primo}/sposta", json={"verso": "su"}).json()["cambiato"])
         self.assertEqual(self.c["Carla"].delete(f"/api/posti/{rullo}").status_code, 403)
@@ -1647,18 +1669,18 @@ class TestPosti0110(Base):
 
     def test_non_si_toglie_un_posto_pieno_ne_l_ultimo(self):
         b = self.caricabile()
-        self.assertEqual(self.c["Bruno"].put("/api/posizioni/Slot 2", json={"materiale_id": b}).status_code, 200)
+        self.assertEqual(self.c["Bruno"].put("/api/posizioni/A2", json={"materiale_id": b}).status_code, 200)
         r = self.c["Bruno"].delete("/api/posti/posto-2")
         self.assertEqual(r.status_code, 409)
         self.assertIn("non è vuota", r.json()["detail"])
         for pid in ("posto-1", "posto-3", "posto-4", "posto-5"):
             self.assertEqual(self.c["Bruno"].delete(f"/api/posti/{pid}").status_code, 200)
-        self.c["Bruno"].put("/api/posizioni/Slot 2", json={"materiale_id": None})
+        self.c["Bruno"].put("/api/posizioni/A2", json={"materiale_id": None})
         self.assertEqual(self.c["Bruno"].delete("/api/posti/posto-2").status_code, 409)       # ne resta almeno una
 
     def test_vecchia_tabella_allineata(self):
         nero, bianco = self.caricabile(colore_nome="Nero"), self.caricabile(colore_nome="Bianco")
-        self.c["Bruno"].put("/api/posizioni/Slot 1", json={"materiale_id": nero})
+        self.c["Bruno"].put("/api/posizioni/A1", json={"materiale_id": nero})
         self.assertEqual(self.vecchia()["AMS 1"], nero)                    # la 0.10.2 la vede in AMS 1
         self.c["Anna"].put("/api/posti/posto-1", json={"nome": "Sinistra"})
         self.assertEqual(self.posti()[0]["slot"], "Sinistra")
@@ -1809,6 +1831,152 @@ class TestConti110(Base):
         self.assertTrue(all(Decimal(v) == 0 for v in r["saldi_inizio"].values()))
         self.assertEqual(self.c["Bruno"].get("/api/resoconto?mese=2099-01").status_code, 422)
         self.assertEqual(self.c["Bruno"].get("/api/resoconto?mese=boh").status_code, 422)
+
+
+class TestDueAms0120(Base):
+    """1.2.0: posizioni raggruppate, secondo AMS, posizioni montate/smontate, ugelli dal .3mf e nelle statistiche."""
+
+    def caricabile(self, **kw):
+        b = self.bobina(**kw)
+        self.c["Bruno"].post(f"/api/bobine/{b}/spool", json={"modo": "nuovo", "nuovo": {"marca": "Bambu Lab"}})
+        return b
+
+    def pos(self, chi="Carla"):
+        return self.c[chi].get("/api/posizioni").json()
+
+    def test_gruppi_e_secondo_ams(self):
+        p = self.pos()
+        self.assertEqual([(x["slot"], x["gruppo"], x["montato"]) for x in p["tutte"]],
+                         [("A1", "AMS 1", True), ("A2", "AMS 1", True), ("A3", "AMS 1", True), ("A4", "AMS 1", True), ("Esterno", "Esterno", True)])
+        self.assertEqual(self.c["Carla"].post("/api/posti/ams").status_code, 403)
+        r = self.c["Bruno"].post("/api/posti/ams").json()
+        self.assertEqual((r["gruppo"], r["posizioni"]), ("AMS 2", ["B1", "B2", "B3", "B4"]))
+        self.assertEqual([x["slot"] for x in self.pos()["slot"]], ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "Esterno"])
+        self.assertEqual(self.c["Anna"].post("/api/posti/ams").json()["posizioni"], ["C1", "C2", "C3", "C4"])
+        # gruppo e nome si cambiano insieme o da soli
+        b1 = self.pos()["slot"][4]["id"]
+        self.assertEqual(self.c["Bruno"].put(f"/api/posti/{b1}", json={"gruppo": "Ricambi"}).json()["gruppo"], "Ricambi")
+        self.assertEqual(self.c["Bruno"].put(f"/api/posti/{b1}", json={"nome": "B1 bis"}).json()["gruppo"], "Ricambi")
+        azioni = [x["azione"] for x in self.c["Carla"].get("/api/registro?limite=10").json()]
+        self.assertIn("AMS aggiunto", azioni)
+        self.assertIn("posizione spostata in un gruppo", azioni)
+
+    def test_smonta_e_rimonta(self):
+        b = self.caricabile()
+        self.c["Bruno"].put("/api/posizioni/Esterno", json={"materiale_id": b})
+        est = next(x for x in self.pos()["slot"] if x["slot"] == "Esterno")["id"]
+        self.assertEqual(self.c["Carla"].post(f"/api/posti/{est}/montato", json={"montato": False}).status_code, 403)
+        r = self.c["Bruno"].post(f"/api/posti/{est}/montato", json={"montato": False})
+        self.assertEqual(r.status_code, 409)                       # dentro c'è una bobina: serve la conferma
+        self.assertIn("magazzino", r.json()["detail"])
+        self.assertEqual(self.c["Anna"].post(f"/api/posti/{est}/montato", json={"montato": False, "conferma": True}).json()["cambiate"], ["Esterno"])
+        p = self.pos()
+        self.assertNotIn("Esterno", [x["slot"] for x in p["slot"]])
+        self.assertFalse(next(x for x in p["tutte"] if x["slot"] == "Esterno")["montato"])
+        bob = next(x for x in self.c["Carla"].get("/api/bobine").json()["bobine"] if x["id"] == b)
+        self.assertIsNone(bob["slot"])                            # tornata in magazzino, con il suo spool
+        self.assertIsNotNone(bob["spool"])
+        self.assertEqual(self.c["Bruno"].put("/api/posizioni/Esterno", json={"materiale_id": b}).status_code, 409)
+        # rimontata: stesso id, stesso nome, stesso posto
+        self.c["Bruno"].post(f"/api/posti/{est}/montato", json={"montato": True})
+        self.assertEqual([x["id"] for x in self.pos()["slot"]][-1], est)
+        self.assertEqual(self.c["Bruno"].put("/api/posizioni/Esterno", json={"materiale_id": b}).status_code, 200)
+        # un gruppo intero
+        r = self.c["Bruno"].post("/api/gruppi/montato", json={"gruppo": "AMS 1", "montato": False})
+        self.assertEqual(r.json()["cambiate"], ["A1", "A2", "A3", "A4"])
+        self.assertEqual([x["slot"] for x in self.pos()["slot"]], ["Esterno"])
+        self.assertEqual(self.c["Bruno"].post(f"/api/posti/{est}/montato", json={"montato": False, "conferma": True}).status_code, 409)   # almeno una
+        self.c["Bruno"].post("/api/gruppi/montato", json={"gruppo": "AMS 1", "montato": True})
+        self.assertEqual(len(self.pos()["slot"]), 5)
+        self.assertEqual(self.c["Bruno"].post("/api/gruppi/montato", json={"gruppo": "Nessuno", "montato": True}).status_code, 404)
+
+    def test_ugelli_nelle_statistiche(self):
+        b = self.bobina()
+        for lato, ore in (("sinistro", "2"), ("destro", "1"), ("entrambi", "3"), (None, "1")):
+            corpo = {"consumi": [{"bobina_id": b, "grammi": "10"}], "ore": ore}
+            if lato:
+                corpo["tecnica"] = {"ugello_lato": lato}
+            self.assertEqual(self.c["Carla"].post("/api/stampe", json=corpo).status_code, 201)
+        u = {x["ugello"]: (x["stampe"], x["ore"]) for x in self.c["Carla"].get("/api/statistiche").json()["macchina"]["per_ugello"]}
+        self.assertEqual(u, {"sinistro": (2, "5.00"), "destro": (2, "4.00"), "non_indicato": (1, "1.00")})
+
+
+class TestStampaTraAlcuniSoci130(Base):
+    """1.3.0: "Chi la paga" — un socio, alcuni o tutti. Gestore: Bruno (ospite); amministratore: Anna."""
+    def corpo(self, soci, b=None, **kw):
+        return {"consumi": [{"bobina_id": b or self.b, "grammi": 100}], "ore": 4, "descrizione": "Regalo", "soci": soci, **kw}
+
+    def setUp(self):
+        super().setUp()
+        self.b = self.bobina()                                    # di Bruno, 28 €/kg
+
+    def saldi(self):
+        return self.c["Anna"].get("/api/conti").json()["saldi"]
+
+    def test_regalo_in_due(self):
+        r = self.c["Carla"].post("/api/stampe", json=self.corpo(["Carla", "Anna"], per_altri=True, destinatario="Luca"))
+        self.assertEqual(r.status_code, 201, r.text)
+        costo = r.json()["costo"]                                 # 2,80 + 4 h × 0,105 = 3,22
+        self.assertEqual((costo["totale"], costo["quota_a_testa"], costo["tra"]), ("3.22", "1.61", ["Anna", "Carla"]))
+        self.assertEqual(costo["dovuti"], {"Anna": "1.61", "Carla": "1.61"})
+        self.assertEqual(self.saldi(), {"Anna": "-1.61", "Bruno": "3.22", "Carla": "-1.61"})
+        st = self.c["Bruno"].get("/api/stampe").json()[0]
+        self.assertEqual((st["soci"], st["chi"], st["comune"], st["per_altri"], st["destinatario"]), (["Anna", "Carla"], "Carla", False, True, "Luca"))
+        self.assertEqual(self.c["Bruno"].get("/api/riepilogo").json()["ultime_stampe"][0]["soci"], ["Anna", "Carla"])
+        conti = self.c["Anna"].get("/api/conti").json()
+        self.assertEqual(conti["estratto"][0]["soci"], ["Anna", "Carla"])
+        self.assertEqual({x["nome"]: x["consumato_totale"] for x in conti["riepilogo"]}, {"Anna": "1.61", "Bruno": "0.00", "Carla": "1.61"})
+        s = self.c["Anna"].get("/api/statistiche").json()
+        self.assertEqual({x["nome"]: (x["stampe"], x["ore"], x["grammi"]) for x in s["per_socio"]},
+                         {"Anna": (1, "2.00", "50.00"), "Bruno": (0, "0.00", "0.00"), "Carla": (1, "2.00", "50.00")})
+        self.assertEqual((s["curiosita"]["comuni"], s["curiosita"]["condivise"], s["curiosita"]["personali"], s["totali"]["stampe"]), (0, 1, 0, 1))
+        voce = next(x for x in self.c["Anna"].get("/api/registro").json() if x["azione"] == "nuova stampa")
+        self.assertIn("Anna", str(voce["dettaglio"]))
+
+    def test_uno_solo_e_tutti(self):
+        self.c["Anna"].post("/api/stampe", json=self.corpo(["Carla"]))
+        st = self.c["Anna"].get("/api/stampe").json()[0]
+        self.assertEqual((st["chi"], st["soci"], st["comune"], st["creata_da"]), ("Carla", [], False, "Anna"))
+        self.c["Carla"].post("/api/stampe", json=self.corpo(["Bruno", "Anna", "Carla"], descrizione="Per tutti"))
+        st = next(x for x in self.c["Anna"].get("/api/stampe").json() if x["descrizione"] == "Per tutti")
+        self.assertEqual((st["soci"], st["comune"]), ([], True))
+
+    def test_chi_puo(self):
+        self.assertEqual(self.c["Carla"].post("/api/stampe", json=self.corpo(["Anna", "Bruno"])).status_code, 403)
+        self.assertEqual(self.c["Carla"].post("/api/stampe", json=self.corpo(["Anna"])).status_code, 403)
+        self.assertEqual(self.c["Carla"].post("/api/stampe", json=self.corpo(["Carla", "Zoe"])).status_code, 422)
+        r = self.c["Bruno"].post("/api/stampe", json=self.corpo(["Anna", "Carla"]))          # il gestore la lancia per loro
+        self.assertEqual((r.status_code, r.json()["costo"]["da_rimborsare"]), (201, "0.00"))
+        self.assertEqual(self.saldi(), {"Anna": "-1.61", "Bruno": "3.22", "Carla": "-1.61"})
+
+    def test_modifica_bozza_ristampa_e_chiusura(self):
+        sid = self.c["Carla"].post("/api/stampe", json=self.corpo(["Carla"])).json()["id"]
+        self.assertEqual(self.saldi()["Carla"], "-3.22")
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json=self.corpo(["Carla", "Anna"])).status_code, 200)   # corretta dopo
+        self.assertEqual(self.saldi()["Carla"], "-1.61")
+        cambi = next(x for x in self.c["Anna"].get("/api/registro").json() if x["azione"] == "stampa modificata")["dettaglio"]
+        self.assertIn("soci", str(cambi))
+        # Ristampa: chi era tra i due la ritrova divisa, un altro la ritrova sua
+        for chi, soci in (("Anna", ["Anna", "Carla"]), ("Bruno", [])):
+            nuova = self.c[chi].post(f"/api/stampe/{sid}/ristampa").json()["id"]
+            bz = self.c[chi].get(f"/api/stampe/{nuova}").json()
+            self.assertEqual((bz["bozza"], bz["soci"]), (True, soci))
+        self.assertEqual(self.saldi()["Carla"], "-1.61")                                    # le bozze non contano
+        # conti chiusi: non si cambia tra chi si divide, le note sì
+        self.assertEqual(self.c["Anna"].post("/api/chiusure", json={}).status_code, 201)
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json=self.corpo(["Carla"])).status_code, 409)
+        self.assertEqual(self.c["Carla"].put(f"/api/stampe/{sid}", json=self.corpo(["Anna", "Carla"], note="Bello")).status_code, 200)
+
+    def test_chi_paga_una_parte_ha_lasciato_tracce(self):
+        self.assertEqual(self.c["Anna"].post("/api/persone", json={"nome": "Dario", "colore": "#445566"}).status_code, 201)
+        r = self.c["Anna"].post("/api/stampe", json=self.corpo(["Anna", "Dario"]))
+        self.assertEqual(r.status_code, 201, r.text)
+        r = self.c["Anna"].delete("/api/persone/Dario")
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("stampe", r.json()["detail"])
+        # non era ancora socio il mese prima
+        r = self.c["Anna"].post("/api/stampe", json=self.corpo(["Anna", "Dario"], data=(date.fromordinal(date.today().toordinal() - 30)).isoformat()))
+        self.assertEqual(r.status_code, 422)
 
 
 class TestPrimoAvvio0101(unittest.TestCase):
