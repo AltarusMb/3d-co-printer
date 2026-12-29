@@ -29,7 +29,7 @@ On a Synology NAS the numbers are those of the user that owns the shared folder 
 ## 2. First start
 
 ```bash
-docker compose up -d
+docker compose up -d && sleep 5
 docker compose logs | grep -i "primo avvio"
 ```
 

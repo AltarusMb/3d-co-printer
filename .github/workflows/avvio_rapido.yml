@@ -1,0 +1,59 @@
+# Prova l'avvio rapido del README su una macchina Linux nuova: esegue i comandi così come sono scritti, con l'immagine
+# pubblicata, poi crea il gruppo e rientra passando dall'indirizzo di rete (http, come da un telefono di casa).
+# Runs the README quick start as written on a clean Linux machine, then creates the group and signs in over plain http.
+# Parte quando cambia un README o il compose di esempio, e a mano:  gh workflow run avvio_rapido.yml
+name: Avvio rapido
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["README.md", "README.it.md", "docker-compose*.yml", ".github/workflows/avvio_rapido.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        readme: [README.md, README.it.md]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comandi del README
+        run: |
+          python3 - "${{ matrix.readme }}" > "$RUNNER_TEMP/comandi.sh" <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding="utf-8").read()
+          print(re.search(r"## (?:Quick start|Avvio rapido).*?```bash\n(.*?)```", t, re.S).group(1))
+          PY
+          cat "$RUNNER_TEMP/comandi.sh"
+      - name: Esegue i comandi in una cartella vuota
+        run: |
+          id
+          mkdir "$RUNNER_TEMP/casa" && cd "$RUNNER_TEMP/casa"
+          bash -e "$RUNNER_TEMP/comandi.sh" | tee "$RUNNER_TEMP/uscita.txt"
+          grep -qi "primo avvio" "$RUNNER_TEMP/uscita.txt"
+      - name: Crea il gruppo e rientra via http, dall'indirizzo di rete
+        run: |
+          cd "$RUNNER_TEMP/casa/3d-co-printer"
+          U="http://$(hostname -I | cut -d' ' -f1):8080"
+          for i in $(seq 30); do curl -fs "$U/api/salute" && break; sleep 1; done; echo
+          CODICE=$(grep -i "primo avvio" "$RUNNER_TEMP/uscita.txt" | sed 's/.*: *//' | tr -d '[:space:]' | tail -c 20)
+          PW="prova-$RANDOM-$RANDOM-$RANDOM"
+          curl -fsS -c b.txt -H 'Content-Type: application/json' "$U/api/avvio" -o /dev/null \
+            -d "{\"codice\":\"$CODICE\",\"nome\":\"Anna\",\"colore\":\"#2F5DA8\",\"password\":\"$PW\",\"soci\":[{\"nome\":\"Bruno\",\"colore\":\"#8A4FBF\"}],\"ospite\":\"Bruno\"}"
+          echo "gruppo creato"
+          curl -fsS -b b.txt "$U/api/me" -o /dev/null      # 401 = il cookie non torna: manca COOKIE_SECURE=0
+          echo "accesso ricordato"
+          docker compose restart
+          for i in $(seq 30); do curl -fs "$U/api/salute" > /dev/null && break; sleep 1; done
+          curl -fsS -c c.txt -H 'Content-Type: application/json' "$U/api/login" -o /dev/null -d "{\"nome\":\"Anna\",\"password\":\"$PW\"}"
+          curl -fsS -b c.txt "$U/api/me" -o /dev/null
+          echo "dopo il riavvio i dati ci sono e si entra"
+          ls -ln dati
+      - name: Registro del container
+        if: always()
+        run: cd "$RUNNER_TEMP/casa/3d-co-printer" && docker compose ps -a && docker compose logs --tail 40

@@ -41,15 +41,20 @@ Mobile layout for phones, a two-column layout for computers, light and dark them
 ## Quick start (Docker)
 
 ```bash
-mkdir 3d-co-printer && cd 3d-co-printer
+mkdir -p 3d-co-printer/dati && cd 3d-co-printer
 curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
-docker compose up -d
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env   # the app runs as your user
+echo "COOKIE_SECURE=0" >> .env      # only for plain http on your home network: skip it if you use HTTPS
+docker compose up -d && sleep 5
 docker compose logs | grep -i "primo avvio"   # the one-time code for the first start
 ```
 
 Then open `http://<server-address>:8080`, enter the code and create your group (members, who hosts the printer,
-currency). Without HTTPS you must set `STAMPANTE_COOKIE_SECURE=0` first: see the
-**[installation guide](docs/install.md)** for HTTPS, backups, updates and all the settings.
+currency). If no code appears, wait a few seconds and repeat the last command.
+
+`COOKIE_SECURE=0` in the `.env` file is what lets you sign in over plain http: never expose that setup to the
+internet. See the **[installation guide](docs/install.md)** for HTTPS, NAS users and permissions, backups, updates
+and all the settings.
 
 ## How the accounts work
 

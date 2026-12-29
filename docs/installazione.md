@@ -28,7 +28,7 @@ Su un NAS Synology sono i numeri dell'utente proprietario della cartella condivi
 ## 2. Primo avvio
 
 ```bash
-docker compose up -d
+docker compose up -d && sleep 5
 docker compose logs | grep -i "primo avvio"
 ```
 

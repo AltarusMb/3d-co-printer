@@ -40,15 +40,20 @@ Layout per telefono e a due colonne per computer, tema chiaro e scuro. L'interfa
 ## Avvio rapido (Docker)
 
 ```bash
-mkdir 3d-co-printer && cd 3d-co-printer
+mkdir -p 3d-co-printer/dati && cd 3d-co-printer
 curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
-docker compose up -d
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env   # l'app gira con il tuo utente
+echo "COOKIE_SECURE=0" >> .env      # solo per http semplice nella rete di casa: con HTTPS si salta
+docker compose up -d && sleep 5
 docker compose logs | grep -i "primo avvio"   # il codice per il primo avvio
 ```
 
 Poi si apre `http://<indirizzo-del-server>:8080`, si scrive il codice e si crea il gruppo (soci, chi ospita la
-stampante, valuta). Senza HTTPS prima bisogna mettere `STAMPANTE_COOKIE_SECURE=0`: HTTPS, backup, aggiornamenti
-e tutte le impostazioni sono nella **[guida d'installazione](docs/installazione.md)**.
+stampante, valuta). Se il codice non compare, si aspetta qualche secondo e si ripete l'ultimo comando.
+
+`COOKIE_SECURE=0` nel file `.env` permette di entrare con http semplice: quell'installazione non va mai esposta su
+internet. HTTPS, utenti e permessi del NAS, backup, aggiornamenti e tutte le impostazioni sono nella
+**[guida d'installazione](docs/installazione.md)**.
 
 ## Come funzionano i conti
 
