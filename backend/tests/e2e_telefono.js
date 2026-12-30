@@ -524,6 +524,61 @@ await a.tap('#r-salva'); await a.waitForTimeout(1500);
 ok('Carla: salva la stampa e l\'avviso sparisce', (await api(a,'/riepilogo')).da_registrare.length===0 && (await api(a,'/stampe')).some(s=>s.descrizione==='Da prenotazione'), a.errori.join(' | '));
 }
 
+// ===== 1.5.0: app in inglese (dalla lingua del telefono, o scelta in Impostazioni) =====
+{ const ctx=await b.newContext({...devices['Pixel 7'],locale:'en-US'}); const e=await ctx.newPage(); const er=[]; e.on('pageerror',x=>er.push(x.message));
+  await e.goto(U+'/'); await e.waitForTimeout(900); let t=await e.textContent('#vista');
+  ok('Inglese: schermata di ingresso', t.includes('Our printer') && t.includes('Sign in') && !/Entra|Versione/.test(t) && (await e.evaluate(()=>document.documentElement.lang))==='en', t.replace(/\s+/g,' ').slice(0,160));
+  await e.screenshot({path:FOTO+'/e2e_en_ingresso.png'});
+  await e.fill('#a-nome','Anna'); await e.fill('#a-pw','sbagliata-sbagliata'); await e.tap('#f-accesso button[type=submit]'); await e.waitForTimeout(700);
+  ok('Inglese: errore del server tradotto', (await e.textContent('#avviso'))==='Wrong name or password', await e.textContent('#avviso'));
+  await e.fill('#a-pw','prova-Anna'); await e.tap('#f-accesso button[type=submit]'); await e.waitForTimeout(1800); t=(await e.innerText('#vista'))+(await e.innerText('#barra'));
+  ok('Inglese: Home tradotta', ['Hi Anna','YOUR BALANCE','THE PRINTER IN NUMBERS','LATEST PRINTS','Archive'].every(x=>t.toLowerCase().includes(x.toLowerCase())), t.replace(/\s+/g,' ').slice(0,300));
+  const italiano=t.match(/\b(stampa|stampe|bobina|bobine|saldo|prenotazioni|nessuna|corrente|magazzino|riuscita|dom|lun|mer|gio|ven|gen|mag|giu|lug|ago|dic)\b/gi)||[];
+  ok('Inglese: nella Home non resta italiano', !italiano.length, [...new Set(italiano)].join(','));
+  ok('Inglese: importi con il punto e la valuta davanti', /€\d+\.\d\d/.test(t) && !/\d,\d\d €/.test(t));
+  await e.screenshot({path:FOTO+'/e2e_en_home.png',fullPage:true});
+  const n=await e.evaluate(()=>{ const f=(v)=>{ try { return decimale(v,'X'); } catch(x) { return x.message; } }; return [f('22.50'),f('22,5'),f('1,500'),f('abc'),eur(-3.5),eurSegno(-3.5),tr('Troppi tentativi sbagliati: riprova tra 5 minuti'),tr('Frase mai tradotta')]; });
+  ok('Inglese: numeri scritti a mano', n[0]==='22.50' && n[1]==='22.5' && n[2].includes('thousands') && n[3].includes('e.g. 22.50') && n[4]==='-€3.50' && n[5]==='−€3.50', JSON.stringify(n));
+  ok('Inglese: errori composti, e in italiano se manca la traduzione', n[6]==='Too many failed attempts: try again in 5 min' && n[7]==='Frase mai tradotta');
+  // passo 2: le pagine di tutti i giorni. Tolti i dati scritti dai soci, non deve restare italiano
+  const resto=async(dove='#vista')=>{ const dati=await e.evaluate(async()=>{ const out=new Set(); const giu=(x)=>{ if(typeof x==='string'){ if(x.length>2) out.add(x); } else if(x&&typeof x==='object') Object.values(x).forEach(giu); };
+      for(const u of ['/stampe?limite=1000','/bobine?archiviate=true','/spool','/prenotazioni','/bozze','/posizioni','/persone','/aspetto','/orari-vietati']) giu(await (await fetch('/api'+u)).json().catch(()=>null)); return [...out]; });
+    let x=await e.innerText(dove); const attributi=await e.$$eval(dove+' [placeholder], '+dove+' [aria-label]',l=>l.map(i=>(i.getAttribute('placeholder')||'')+' '+(i.getAttribute('aria-label')||'')).join(' ')); x+=' '+attributi;
+    for(const d of dati.sort((p,q)=>q.length-p.length)) x=x.split(d).join(' ').split(d.toUpperCase()).join(' ');
+    return [...new Set(x.match(/\b(il|lo|gli|una|uno|della|dello|dei|del|di|con|non|si|che|sono|nel|nella|dal|dalla|alla|bobina|bobine|stampa|stampe|stampante|grammi|tutti|nessun\w*|scegli|salva|aggiungi|elimina|modifica|piatto|colore|prezzo|marca|bozza|durata|inizio|fine|ore|giorno|libero|occupato|esaurit\w+|magazzino|comune|comuni)\b|[àèìòù]/gi)||[])].join(','); };
+  const inglese=async(nome,dove)=>{ const r=await resto(dove); ok('Inglese: '+nome+' senza italiano', !r, r); await e.screenshot({path:FOTO+'/e2e_en_'+nome.toLowerCase().replace(/\W+/g,'_')+'.png',fullPage:true}); };
+  const pagina=async(h)=>{ await e.goto(U+'/#/'+h); await e.waitForTimeout(1000); };
+  await pagina('registra'); await e.$$eval('#vista details',l=>l.forEach(x=>{x.open=true;})); await e.fill('[data-campo=grammi]','12.5'); await e.fill('#r-ore','1'); await e.fill('#r-desc','Bracket'); await e.waitForTimeout(900);
+  ok('Inglese: costo in anteprima', /€\d+\.\d\d/.test(await e.innerText('#r-costo')), await e.innerText('#r-costo')); await inglese('Registra');
+  await e.tap('#r-salva'); await e.waitForTimeout(1500); const nuovaEn=(await api(e,'/stampe?limite=1000')).find(x=>x.descrizione==='Bracket');
+  ok('Inglese: stampa salvata con 12.5 g', nuovaEn && Number(Object.values(nuovaEn.consumi)[0])===12.5 && (await e.textContent('#avviso')).startsWith('Print saved: €'), await e.textContent('#avviso')); await inglese('Pagina della stampa');
+  await pagina('archivio'); await inglese('Archivio');
+  await pagina('bobine'); await inglese('Magazzino');
+  await e.tap('#b-nuova'); await e.waitForTimeout(400); await e.tap('#bo-spool-modo [data-v=nuovo]'); await inglese('Nuova bobina','#dialogo');
+  await e.selectOption('#bo-mat','Other'); await e.fill('#bo-colnome','Teal'); await e.fill('#bo-prezzo','21.90'); ok('Inglese: salva bobina di famiglia "Other"', await salva(e), er.join(' | '));
+  const teal=await bobina(e,'Teal'); ok('Inglese: nome della bobina senza italiano, prezzo salvato giusto', teal && teal.nome==='Other Teal' && teal.prezzo==='21.90', JSON.stringify(teal&&[teal.nome,teal.prezzo]));
+  await e.tap('#m-schede [data-s=spool]'); await e.waitForTimeout(700); await inglese('Spool');
+  await pagina('prenota'); await inglese('Prenota'); await e.tap('#p-nuova'); await e.waitForTimeout(700); await e.$$eval('#dialogo details',l=>l.forEach(x=>{x.open=true;})); await inglese('Prenota finestra','#dialogo'); await e.tap('#dialogo-form [data-chiudi]');
+  await pagina('stampa/'+pc.id); { const f3=require('./file3d.js'); await pagina('archivio'); await e.setInputFiles('#a-3d-file',{name:'p.3mf',mimeType:'model/3mf',buffer:f3.progetto()}); await e.waitForFunction(()=>['pronto','errore'].includes(document.querySelector('#vista3d')?.dataset.stato),null,{timeout:30000}).catch(()=>{}); await e.waitForTimeout(300);
+    const v=await e.innerText('#vista3d'); ok('Inglese: visualizzatore 3D', v.includes('2 parts: show or hide') && v.includes("Holes made with negative parts aren't shown") && v.includes('Close'), v.replace(/\s+/g,' ')); await e.screenshot({path:FOTO+'/e2e_en_3d.png'}); await e.tap('#v3-chiudi'); await e.waitForTimeout(200);
+    await e.setInputFiles('#a-3d-file',{name:'x.3mf',mimeType:'model/3mf',buffer:f3.finto()}); await e.waitForTimeout(1200); ok('Inglese: errore del lettore 3D tradotto', (await e.innerText('#vista3d')).includes("This isn't a valid .3mf file")); await e.tap('#v3-chiudi'); await e.waitForTimeout(200); }
+  // passo 3: i soldi, le impostazioni e il resto
+  const apriTutto=()=>e.$$eval('#vista details',l=>l.forEach(x=>{x.open=true;})).then(()=>e.waitForTimeout(700));
+  await pagina('conti'); await apriTutto(); await inglese('Conti');
+  await e.tap('#c-spesa'); await e.waitForTimeout(400); await inglese('Nuova spesa','#dialogo'); await e.fill('#sp-desc','Spare nozzle'); await e.fill('#sp-imp','12.90'); ok('Inglese: salva una spesa da 12.90', await salva(e) && (await api(e,'/spese')).some(x=>x.descrizione==='Spare nozzle'&&Number(x.importo)===12.9), er.join(' | '));
+  const spEn=(await api(e,'/spese')).find(x=>x.descrizione==='Spare nozzle'); await e.evaluate(async(i)=>{ await fetch('/api/spese/'+i,{method:'DELETE'}); },spEn.id);
+  await pagina('resoconto'); await inglese('Resoconto'); await pagina('statistiche'); await inglese('Statistiche');
+  await pagina('impostazioni'); await apriTutto(); await inglese('Impostazioni');
+  await e.tap('#b-orario'); await e.waitForTimeout(400); await inglese('Orario vietato','#dialogo'); await e.tap('#dialogo-form [data-chiudi]'); await e.waitForTimeout(200);
+  await e.tap('#b-pw'); await e.waitForTimeout(400); await inglese('Cambia password','#dialogo'); await e.tap('#dialogo-form [data-chiudi]'); await e.waitForTimeout(200);
+  await pagina('novita'); ok('Inglese: novità in inglese', (await e.innerText('#vista')).includes("What's new") && (await e.innerText('#vista')).includes('View in 3D'));
+  ok('Inglese: il pulsante delle note', (await e.innerText('#note-sv-btn')).startsWith('Dev notes'));
+  await e.evaluate(async(i)=>{ await fetch('/api/stampe/'+i,{method:'DELETE'}); },nuovaEn.id); await e.evaluate(async(i)=>{ await fetch('/api/bobine/'+i,{method:'DELETE'}); },teal.id);
+  await e.goto(U+'/#/impostazioni'); await e.waitForSelector('#i-lingua'); await e.selectOption('#i-lingua','it'); await e.waitForTimeout(1800); await e.goto(U+'/#/home'); await e.waitForTimeout(1200);
+  ok('Lingua cambiata in Impostazioni: resta italiano', (await e.innerText('#vista')).includes('Ciao Anna') && (await e.reload().then(()=>e.waitForTimeout(1500)).then(()=>e.innerText('#vista'))).includes('Ciao Anna'));
+  ok('Inglese: nessun errore nelle pagine', !er.length, er.join(' | ')); await ctx.close();
+  const cd=await b.newContext({locale:'de-DE'}); const d=await cd.newPage(); await d.goto(U+'/'); await d.waitForTimeout(800); ok('Un\'altra lingua del browser: inglese', (await d.textContent('#vista')).includes('Sign in')); await cd.close(); }
+
 // ===== 1.4.0: visualizzatore 3D (dal G-code, dai progetti, da un file del telefono mai caricato) =====
 const f3d=require('./file3d.js');
 const esito3d=async(p)=>{ await p.waitForFunction(()=>['pronto','errore'].includes(document.querySelector('#vista3d')?.dataset.stato),null,{timeout:60000}).catch(()=>{}); await p.waitForTimeout(150);
@@ -557,6 +612,17 @@ const via=async()=>{ await a.tap('#v3-chiudi'); await a.waitForTimeout(200); };
 v3=await locale('progetto.3mf',f3d.progetto());
 ok('Progetto: si vede solo il piatto 1, parte negativa esclusa', v3.misure==='20 × 20 × 30 mm' && v3.comandi.includes('2 pezzi') && v3.comandi.includes('parti negative'), JSON.stringify(v3));
 ok('Progetto: nomi dei pezzi come testo, mai come codice', v3.comandi.includes('Base <b>grande</b>') && !(await a.$('.v3-pezzi b')));
+// il pezzo segue il dito: il cubetto verde sta davanti, verso chi guarda, quindi trascinando a destra deve andare a destra (1.5.0)
+const verde3d=async()=>{ const b=(await a.locator('#v3-tela').screenshot()).toString('base64'); return a.evaluate(async(b)=>{ const i=new Image(); i.src='data:image/png;base64,'+b; await i.decode(); const c=document.createElement('canvas'); c.width=i.width; c.height=i.height; const x=c.getContext('2d'); x.drawImage(i,0,0); const d=x.getImageData(0,0,c.width,c.height).data; let n=0,sx=0; for(let k=0;k<d.length;k+=4) if(d[k+1]-Math.max(d[k],d[k+2])>40){ n++; sx+=(k/4)%c.width; } return n?sx/n/c.width:-1; },b); };
+const cdp3=await a.context().newCDPSession(a), q3=await a.locator('#v3-tela').boundingBox();
+const trascina3d=async(dx)=>{ const x=q3.x+q3.width/2, y=q3.y+q3.height/2, t=(type,x)=>cdp3.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]}); await t('touchStart',x); for(let i=1;i<=6;i++) await t('touchMove',x+dx*i/6); await t('touchEnd'); await a.waitForTimeout(400); };
+const g0=await verde3d(); await trascina3d(60); const g1=await verde3d(); await trascina3d(-120); const g2=await verde3d(); await trascina3d(60);
+ok('3D: il pezzo segue il dito, a destra e a sinistra', g0>0 && g1>g0+0.02 && g2>0 && g2<g0-0.02, JSON.stringify([g0,g1,g2]));
+// il modello segue il dito: il cubetto verde sta davanti, trascinando a destra va a destra, in giù va in giù
+{ const verde=async()=>{ const b=(await a.locator('#v3-tela').screenshot()).toString('base64'); return a.evaluate(async(b)=>{ const i=new Image(); i.src='data:image/png;base64,'+b; await i.decode(); const c=document.createElement('canvas'); c.width=i.width; c.height=i.height; const x=c.getContext('2d'); x.drawImage(i,0,0); const d=x.getImageData(0,0,c.width,c.height).data; let sx=0,sy=0,n=0; for(let k=0;k<d.length;k+=4) if(d[k+1]-Math.max(d[k],d[k+2])>50){ n++; sx+=(k/4)%c.width; sy+=Math.floor(k/4/c.width); } return [sx/n,sy/n]; },b); };
+  const t=await a.locator('#v3-tela').boundingBox(), cx=t.x+t.width/2, cy=t.y+t.height/2; const trascina=async(dx,dy)=>{ await a.mouse.move(cx,cy); await a.mouse.down(); await a.mouse.move(cx+dx,cy+dy,{steps:4}); await a.mouse.up(); await a.waitForTimeout(250); };
+  const v0=await verde(); await trascina(35,0); const v1=await verde(); await trascina(-35,0); await trascina(0,30); const v2=await verde(); await trascina(0,-30);
+  ok('3D: trascinando il modello segue il dito', v1[0]>v0[0]+5 && v2[1]>v0[1]+5, JSON.stringify([v0,v1,v2].map(q=>q.map(Math.round)))); }
 const c1=await media3d(a); await a.tap('#vista3d summary'); await a.waitForTimeout(150); await a.tap('[data-pezzo3d="1"]'); await a.waitForTimeout(200); await a.tap('#vista3d summary'); await a.waitForTimeout(200); const c2=await media3d(a);
 ok('Progetto: un pezzo si nasconde', c1.verdi>500 && c2.verdi<50, JSON.stringify([c1,c2]));
 await a.screenshot({path:FOTO+'/e2e_3d_progetto.png'});

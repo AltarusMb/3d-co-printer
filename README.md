@@ -1,4 +1,11 @@
-# 3d-co-printer
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/spoolcrew_testata_scuro.svg">
+    <img src="docs/img/spoolcrew_testata_chiaro.svg" alt="Spoolcrew" width="440">
+  </picture>
+</h1>
+
+<p align="center"><em>Share a 3D printer, not the headaches.</em></p>
 
 *[Leggi in italiano](README.it.md)*
 
@@ -9,8 +16,16 @@ server, a NAS or a Raspberry Pi, and works from any phone or computer browser.
 The printer's own app keeps doing what it does best (status, camera, remote commands). This app takes care of
 what happens *between* the people who share it.
 
-> **Language:** the app interface is in Italian for now. An English interface is planned; contributions are
-> welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+> **Languages:** English and Italian, chosen from the browser's language. Adding another one means translating a single
+> file, [`backend/web/lingue/en.js`](backend/web/lingue/en.js); contributions are welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+| Home | Accounts | Spools and storage | 3D viewer |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/img/home.en.png" alt="Home" width="200"> | <img src="docs/img/conti.en.png" alt="Accounts" width="200"> | <img src="docs/img/magazzino.en.png" alt="Spools and storage" width="200"> | <img src="docs/img/3d.en.png" alt="3D viewer" width="200"> |
+
+<p align="center"><img src="docs/img/computer.en.png" alt="The home page on a computer" width="820"></p>
+
+*Sample data: Anna, Bruno and Carla are not real people.*
 
 ## What it does
 
@@ -41,8 +56,8 @@ Mobile layout for phones, a two-column layout for computers, light and dark them
 ## Quick start (Docker)
 
 ```bash
-mkdir -p 3d-co-printer/dati && cd 3d-co-printer
-curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
+mkdir -p spoolcrew/dati && cd spoolcrew
+curl -O https://raw.githubusercontent.com/spoolcrew/spoolcrew/main/docker-compose.yml
 echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env   # the app runs as your user
 echo "COOKIE_SECURE=0" >> .env      # only for plain http on your home network: skip it if you use HTTPS
 docker compose up -d && sleep 5
@@ -86,7 +101,7 @@ Running it without Docker, the tests and the release checklist are described in 
 
 Copyright © 2026 Maurizio Barbato.
 
-3d-co-printer is free software: you can redistribute it and/or modify it under the terms of the
+Spoolcrew is free software: you can redistribute it and/or modify it under the terms of the
 **GNU Affero General Public License version 3** ([LICENSE](LICENSE)). If you run a modified version as a
 service for other people, you must offer them its source code.
 

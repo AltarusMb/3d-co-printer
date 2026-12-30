@@ -1,14 +1,14 @@
-# 3d-co-printer — example Docker Compose file / file Docker Compose di esempio
+# Spoolcrew — example Docker Compose file / file Docker Compose di esempio
 # Guide / guida: docs/install.md · docs/installazione.md
 #
 #   docker compose up -d
 #   docker compose logs | grep -i "primo avvio"     # one-time code for the first start / codice del primo avvio
 
 services:
-  3d-co-printer:
-    # a fixed version (e.g. :1.0.0) is safer than :latest — una versione fissa è più sicura di :latest
-    image: ghcr.io/altarusmb/3d-co-printer:latest
-    container_name: 3d-co-printer
+  spoolcrew:
+    # a fixed version (e.g. :1.7.0) is safer than :latest — una versione fissa è più sicura di :latest
+    image: ghcr.io/spoolcrew/spoolcrew:latest
+    container_name: spoolcrew
     restart: unless-stopped
     # user and group that own the ./dati folder — utente e gruppo proprietari della cartella ./dati
     user: "${PUID:-1000}:${PGID:-1000}"

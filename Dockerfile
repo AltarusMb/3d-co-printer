@@ -1,9 +1,9 @@
-# 3d-co-printer — immagine Docker (amd64 e arm64). Fuso orario e utente si scelgono nel compose.
+# Spoolcrew — immagine Docker (amd64 e arm64). Fuso orario e utente si scelgono nel compose.
 FROM python:3.12-slim
 
-LABEL org.opencontainers.image.title="3d-co-printer" \
+LABEL org.opencontainers.image.title="Spoolcrew" \
       org.opencontainers.image.description="Self-hosted app for a group sharing a 3D printer: accounts, spools, prints, bookings" \
-      org.opencontainers.image.source="https://github.com/AltarusMb/3d-co-printer" \
+      org.opencontainers.image.source="https://github.com/spoolcrew/spoolcrew" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

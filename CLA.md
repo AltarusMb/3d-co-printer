@@ -1,8 +1,8 @@
 # Individual Contributor License Agreement
 
-*Version 1.0 — 3d-co-printer*
+*Version 1.0 — Spoolcrew*
 
-Thank you for your interest in contributing to 3d-co-printer (the "Project"), maintained by Maurizio Barbato
+Thank you for your interest in contributing to Spoolcrew (the "Project"), maintained by Maurizio Barbato
 (the "Maintainer"). This agreement clarifies the rights you grant on your contributions. It protects you and
 the Project's users, and it lets the Maintainer keep the Project's licensing options open in the future
 (for example a different open source license, or an additional commercial license), while the Project itself

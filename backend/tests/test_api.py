@@ -68,7 +68,23 @@ class TestAccesso(Base):
     def test_interfaccia_servita(self):
         r = TestClient(self.app).get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Stampante 3D", TestClient(self.app).get("/manifest.webmanifest").text)
+
+    def test_icone_collegate(self):
+        """Pagina, manifest e service worker usano le stesse icone, con lo stesso ?v= (le icone restano in cache 7 giorni)."""
+        import re
+        cl = TestClient(self.app)
+        manifest = cl.get("/manifest.webmanifest").json()
+        self.assertEqual((manifest["name"], manifest["short_name"]), ("Spoolcrew", "Spoolcrew"))
+        self.assertEqual([i["purpose"] for i in manifest["icons"]], ["any", "any", "maskable"])
+        nella_pagina = re.findall(r'"(/icone/[^"]+)"', cl.get("/").text)
+        self.assertEqual(len(nella_pagina), 3)
+        indirizzi = nella_pagina + [i["src"] for i in manifest["icons"]] + re.findall(r'"(/icone/[^"]+)"', cl.get("/sw.js").text)
+        for indirizzo in indirizzi:
+            r = cl.get(indirizzo)
+            self.assertEqual(r.status_code, 200, indirizzo)
+            self.assertTrue(r.headers["content-type"].startswith("image/"), indirizzo)
+        self.assertEqual(len({i.partition("?v=")[2] for i in indirizzi}), 1, indirizzi)
+        self.assertNotIn("", {i.partition("?v=")[2] for i in indirizzi})
 
 
     def test_backup(self):
@@ -134,6 +150,25 @@ class TestRegistrazioneEVersione(unittest.TestCase):
         for nome, _ in caricati:
             self.assertIn("no-cache", cl.get(f"/js/{nome}.js?v={__version__}").headers["cache-control"])
         self.assertEqual(cl.get("/api/versione").headers["cache-control"], "no-store")
+
+    def test_lingue(self):
+        """1.5.0: ogni testo segnato con T`…` (e gli errori del server già tradotti) ha la sua traduzione; niente testi fuori
+        da T`…` nei file già completi. Per vedere l'elenco: python tests/testi_lingue.py"""
+        from tests import testi_lingue
+        mancanti, sbagliati, inutili, nudi = testi_lingue.controlla("en")
+        self.assertEqual(mancanti, {}, "senza traduzione inglese")
+        self.assertEqual(sbagliati, [], "la traduzione usa un valore {n} che la frase italiana non ha")
+        self.assertEqual(inutili, [], "traduzioni di frasi che non esistono più")
+        self.assertEqual(nudi, {}, "testi visibili fuori da T`…`")
+        r = TestClient(self.app).get("/lingue/en.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-cache", r.headers["cache-control"])
+
+    def test_novita_in_inglese(self):
+        import os
+        from app import __version__
+        with open(os.path.join(os.path.dirname(__file__), "..", "web", "lingue", "novita.en.md"), encoding="utf-8") as f:
+            self.assertIn(f"## {__version__} ", f.read(), "le novità di questa versione vanno scritte anche in web/lingue/novita.en.md")
 
     def test_lettore_3d(self):
         """1.4.0: il Web Worker del visualizzatore sta in web/lavoro/ (non lo carica index.html) e la regola di sicurezza lo ammette."""
@@ -1799,6 +1834,40 @@ class TestConti110(Base):
         self.assertIsNone(elenco["Carla"]["come_pagarmi"])
         self.c["Bruno"].put("/api/persone/Bruno", json={"come_pagarmi": ""})
         self.assertIsNone({p["nome"]: p for p in self.c["Carla"].get("/api/persone").json()}["Bruno"]["come_pagarmi"])
+
+    def test_excel_in_inglese(self):
+        """1.5.0: l'Excel in un'altra lingua ha gli stessi numeri, le stesse formule e le stesse celle; cambiano solo le parole."""
+        import io
+        from openpyxl import load_workbook
+        b = self.bobina(chi="Anna")
+        for corpo in ({"descrizione": "Vaso"}, {"descrizione": "Gancio", "comune": True}):
+            r = self.c["Carla"].post("/api/stampe", json={"consumi": [{"bobina_id": b, "grammi": 37.5}], "ore": 2.5, **corpo})
+            self.assertEqual(r.status_code, 201, r.text)
+        self.c["Bruno"].post("/api/spese", json={"descrizione": "Ugello", "importo": 12.9})
+        def leggi(coda):
+            r = self.c["Anna"].get("/api/conti/excel" + coda)
+            self.assertEqual(r.status_code, 200, r.text)
+            return load_workbook(io.BytesIO(r.content)), r.headers["content-disposition"]
+        (it, nome_it), (en, nome_en), (boh, _) = leggi(""), leggi("?lingua=en"), leggi("?lingua=../x")
+        self.assertEqual(it.sheetnames, ["Leggimi", "Stampe", "Spese", "Pagamenti", "Movimenti", "Saldi", "Regole"])
+        self.assertEqual(en.sheetnames, ["Read me", "Prints", "Expenses", "Payments", "Entries", "Balances", "Rules"])
+        self.assertEqual(boh.sheetnames, it.sheetnames)                    # lingua che non esiste: italiano
+        self.assertIn("conti-", nome_it)
+        self.assertIn("accounts-", nome_en)
+        numeri = 0
+        for a, z in zip(it.worksheets, en.worksheets):
+            self.assertEqual(a.dimensions, z.dimensions)
+            for ra, rz in zip(a.iter_rows(), z.iter_rows()):
+                for ca, cz in zip(ra, rz):
+                    if isinstance(ca.value, str) and ca.value.startswith("="):
+                        self.assertEqual(ca.value.replace("Movimenti", "Entries"), cz.value)
+                        numeri += 1
+                    elif not isinstance(ca.value, str):
+                        self.assertEqual(ca.value, cz.value)
+                        numeri += ca.value is not None
+        self.assertGreater(numeri, 40)
+        testo = " ".join(str(c.value) for ws in en.worksheets for r in ws.iter_rows() for c in r if isinstance(c.value, str) and not c.value.startswith("="))
+        self.assertNotRegex(testo, r"\b(della|corrente|filamento|stampa|bobina|chi|tutti|dall|spesa)\b")
 
     def test_excel_con_le_formule(self):
         import io

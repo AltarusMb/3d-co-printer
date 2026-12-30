@@ -62,7 +62,7 @@ def crea_app(db_path: str | None = None, cookie_secure: bool | None = None, cart
             print(f"Regole dei conti da sistemare in Impostazioni: {e}", flush=True)
     elif not conn.execute("SELECT 1 FROM persone").fetchone():
         codice_avvio = os.environ.get("STAMPANTE_CODICE_AVVIO") or secrets.token_hex(4)
-        print(f"Nessun gruppo nel database: aprire l'app e seguire il primo avvio. Codice per il primo avvio: {codice_avvio}", flush=True)
+        print(f"Nessun gruppo nel database: aprire l'app e seguire il primo avvio. First start code / Codice per il primo avvio: {codice_avvio}", flush=True)
     app.state.codice_avvio = codice_avvio
     conn.commit()
 

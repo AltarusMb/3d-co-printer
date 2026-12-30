@@ -1,11 +1,16 @@
 # Prova l'avvio rapido del README su una macchina Linux nuova: esegue i comandi così come sono scritti, con l'immagine
 # pubblicata, poi crea il gruppo e rientra passando dall'indirizzo di rete (http, come da un telefono di casa).
 # Runs the README quick start as written on a clean Linux machine, then creates the group and signs in over plain http.
-# Parte quando cambia un README o il compose di esempio, e a mano:  gh workflow run avvio_rapido.yml
+# Solo nel repository pubblico: dopo ogni immagine nuova, quando cambia un README o il compose, e a mano
+# (gh workflow run avvio_rapido.yml). Al push di un rilascio no: l'immagine della versione non c'è ancora.
+# Public repository only: after each new image, when a README or the compose file changes, and by hand.
 name: Avvio rapido
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Immagine Docker"]
+    types: [completed]
   push:
     branches: [main]
     paths: ["README.md", "README.it.md", "docker-compose*.yml", ".github/workflows/avvio_rapido.yml"]
@@ -15,6 +20,10 @@ permissions:
 
 jobs:
   prova:
+    if: >-
+      github.repository == 'spoolcrew/spoolcrew' && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'Versione ')))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -38,7 +47,7 @@ jobs:
           grep -qi "primo avvio" "$RUNNER_TEMP/uscita.txt"
       - name: Crea il gruppo e rientra via http, dall'indirizzo di rete
         run: |
-          cd "$RUNNER_TEMP/casa/3d-co-printer"
+          cd "$RUNNER_TEMP/casa/spoolcrew"
           U="http://$(hostname -I | cut -d' ' -f1):8080"
           for i in $(seq 30); do curl -fs "$U/api/salute" && break; sleep 1; done; echo
           CODICE=$(grep -i "primo avvio" "$RUNNER_TEMP/uscita.txt" | sed 's/.*: *//' | tr -d '[:space:]' | tail -c 20)
@@ -56,4 +65,4 @@ jobs:
           ls -ln dati
       - name: Registro del container
         if: always()
-        run: cd "$RUNNER_TEMP/casa/3d-co-printer" && docker compose ps -a && docker compose logs --tail 40
+        run: cd "$RUNNER_TEMP/casa/spoolcrew" && docker compose ps -a && docker compose logs --tail 40

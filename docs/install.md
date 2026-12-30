@@ -2,15 +2,15 @@
 
 *[Leggi in italiano](installazione.md)*
 
-3d-co-printer runs as a single Docker container with a SQLite database in a folder of your choice. Any machine
+Spoolcrew runs as a single Docker container with a SQLite database in a folder of your choice. Any machine
 that runs Docker works: a home server, a NAS (Synology, QNAP, Unraid…), a Raspberry Pi 4/5 (64-bit) or a VPS.
 It needs little: about 100 MB of RAM and some disk space for photos and videos of prints.
 
 ## 1. Folder and permissions
 
 ```bash
-mkdir -p 3d-co-printer/dati && cd 3d-co-printer
-curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
+mkdir -p spoolcrew/dati && cd spoolcrew
+curl -O https://raw.githubusercontent.com/spoolcrew/spoolcrew/main/docker-compose.yml
 id -u; id -g          # your user and group numbers
 ```
 
@@ -38,7 +38,7 @@ browser, enter the code and fill in the form: group name, members, who hosts the
 the administrator; every other member gets a **personal invite link** (valid once, for 14 days) to send by chat
 or email. To choose the code yourself, set `STAMPANTE_CODICE_AVVIO` in `.env`.
 
-Then, in **Impostazioni** (settings): the accounting rules (printer power, price per kWh, settling threshold),
+Then, in **Settings**: the accounting rules (printer power, price per kWh, settling threshold),
 the printer slots, who handles the printer, the name, title and cover picture of the app.
 
 ## 3. HTTPS
@@ -69,8 +69,8 @@ usual `X-Forwarded-*` headers.
 - Those copies sit on the same disk as the database: back up the **whole `dati/` folder** elsewhere too (it also
   contains attachments in `dati/allegati/` and the cover picture in `dati/aspetto/`). On a NAS, its backup
   tool is the simplest way.
-- The administrator can download everything (database and attachments) as a zip from **Impostazioni → Copia dei
-  dati**.
+- The administrator can download everything (database and attachments) as a zip from **Settings → Copy of the
+  data**.
 
 To restore: stop the container, put the backup copy in place of `dati/stampante.db` (delete `stampante.db-wal`
 and `stampante.db-shm` if present), start again.
@@ -81,13 +81,26 @@ and `stampante.db-shm` if present), start again.
 docker compose pull && docker compose up -d
 ```
 
-With `:latest` you always get the newest version; with a fixed version (`ghcr.io/altarusmb/3d-co-printer:1.0.0`)
+With `:latest` you always get the newest version; with a fixed version (`ghcr.io/spoolcrew/spoolcrew:1.7.0`)
 you change the number in the compose file yourself. Database upgrades run automatically at start, after a
 backup copy.
 
 Database upgrades only **add** tables and columns, so the previous version keeps working on the upgraded
 database: to go back, put the previous version number in the compose file and run `docker compose up -d`.
-What is new in each version is in the app (**Novità**, at the bottom of the home page).
+What is new in each version is in the app (**What's new**, at the bottom of the home page).
+
+### Coming from 3d-co-printer
+
+Until version 1.4.0 the project was called **3d-co-printer**. The old image, `ghcr.io/altarusmb/3d-co-printer`, stays
+available but **no longer receives updates**, not even with `:latest`. To move to Spoolcrew, change only the `image:` line
+in your `docker-compose.yml`:
+
+```yaml
+    image: ghcr.io/spoolcrew/spoolcrew:latest
+```
+
+then run `docker compose pull && docker compose up -d`. Keep everything else as it is: the folder, the service name, `.env`
+and above all `dati/`, where your data stays. To go back, restore `ghcr.io/altarusmb/3d-co-printer:1.4.0`.
 
 ## 6. Settings
 

@@ -25,6 +25,13 @@ const d1=new Date(Date.now()-864e5); const ieri=`${d1.getFullYear()}-${String(d1
 const g=await nuovaPagina();
 await g.goto(U+'/'); await g.waitForTimeout(1200);
 ok('App appena installata: primo avvio guidato al posto dell\'ingresso', (await g.textContent('#vista')).includes('Crea il tuo gruppo') && !(await g.$('#f-accesso')));
+// 1.5.0: lo stesso primo avvio con il telefono in inglese (senza creare niente)
+{ const ctx=await b.newContext({...devices['Pixel 7'],locale:'en-GB'}); const e=await ctx.newPage(); await e.goto(U+'/'); await e.waitForTimeout(1200); const t=await e.innerText('#vista');
+  ok('Primo avvio in inglese', t.includes('Create your group') && !/\b(gruppo|soci|stampante|corrente|valuta|tuo)\b/i.test(t), t.replace(/\s+/g,' ').slice(0,200));
+  const larghi=await e.$$eval('#av-altri input',x=>x.map(i=>i.offsetWidth)); ok('Primo avvio: il nome dei soci ha spazio', larghi[0]>150 && larghi[1]<80, larghi.join());
+  await e.screenshot({path:(process.env.E2E_FOTO||'.')+'/e2e_en_avvio.png',fullPage:true});
+  await e.fill('#av-codice','sbagliato'); await e.fill('#av-nome','Giulia'); await e.fill('#av-pw','password-di-giulia'); await e.fill('#av-pw2','password-di-giulia'); await e.fill('#av-altri [data-i="0"][data-k=nome]','Hamid');
+  await e.tap('#f-avvio button[type=submit]'); await e.waitForTimeout(800); ok('Primo avvio in inglese: errore tradotto', (await e.textContent('#avviso')).startsWith('Wrong first start code'), await e.textContent('#avviso')); await ctx.close(); }
 { const f=require('path').join(__dirname,'nomi_privati.txt');      // elenco privato: nella copia pubblica non c'è
   if(require('fs').existsSync(f)){ const v=require('fs').readFileSync(f,'utf8').split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('#')); const t=await g.content();
     ok('Aspetto generico: nessun nome o foto del gruppo d\'origine', !v.some(x=>t.includes(x))); } }

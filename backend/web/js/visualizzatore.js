@@ -106,7 +106,7 @@ class Scena {
   constructor(tela) {
     this.tela = tela; this.dati = null; this.chiesto = false; this.dita = new Map(); this.nascondi = 12; this.via = new AbortController(); const s = { signal: this.via.signal };
     this.gl = tela.getContext("webgl2", { antialias: false, depth: false, alpha: true, powerPreference: "high-performance" });
-    if (!this.gl) throw new Error("Questo dispositivo non può mostrare il 3D (WebGL2 non disponibile)");
+    if (!this.gl) throw new Error(T`Questo dispositivo non può mostrare il 3D (WebGL2 non disponibile)`);
     this.prepara(); this.reimposta();
     tela.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.perso = true; }, s);
     tela.addEventListener("webglcontextrestored", () => { this.perso = false; this.prepara(); if (this.dati) this.carica(this.dati); }, s);
@@ -129,7 +129,7 @@ class Scena {
   }
   programma(vs, fs) {
     const gl = this.gl, p = gl.createProgram();
-    for (const [t, x] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, x); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error("Grafica 3D: " + gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    for (const [t, x] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, x); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(T`Grafica 3D: ${gl.getShaderInfoLog(s)}`); gl.attachShader(p, s); }
     gl.linkProgram(p); const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; i < n; i++) { const k = gl.getActiveUniform(p, i).name.replace("[0]", ""); u[k] = gl.getUniformLocation(p, k); }
     return { p, u };
   }
@@ -151,7 +151,7 @@ class Scena {
     if (this.superfici && this.lx === W && this.ly === H) return; const gl = this.gl, v = this.superfici; if (v) { v.r.forEach((x) => gl.deleteRenderbuffer(x)); v.t.forEach((x) => gl.deleteTexture(x)); v.f.forEach((x) => gl.deleteFramebuffer(x)); }
     this.lx = W; this.ly = H; const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), rb = (f) => { const x = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, x); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, f, W, H); return x; };
     const tx = (f, w, h, fl) => { const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); for (const [k, q] of [[gl.TEXTURE_MIN_FILTER, fl], [gl.TEXTURE_MAG_FILTER, fl], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, q); return x; };
-    const fb = (c, d, r) => { const x = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, x); if (r) { gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.RENDERBUFFER, r); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); } else { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c, 0); if (d) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, d, 0); } if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error("Grafica 3D non gestita da questo dispositivo"); return x; };
+    const fb = (c, d, r) => { const x = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, x); if (r) { gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.RENDERBUFFER, r); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); } else { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c, 0); if (d) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, d, 0); } if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error(T`Grafica 3D non gestita da questo dispositivo`); return x; };
     const r = [rb(gl.RGBA8), rb(gl.DEPTH_COMPONENT24), rb(gl.RGBA8)], t = [tx(gl.RGBA8, W, H, gl.LINEAR), tx(gl.DEPTH_COMPONENT24, W, H, gl.NEAREST), tx(gl.R8, Math.ceil(W / 2), Math.ceil(H / 2), gl.NEAREST), tx(gl.RGBA8, W, H, gl.NEAREST)];
     this.superfici = { r, t, f: [fb(r[0], r[1], r[2]), fb(t[0], t[1]), fb(t[2]), fb(t[3])] };
   }
@@ -169,7 +169,7 @@ class Scena {
     const c = new Float32Array(96).fill(0.6); d.colori.slice(0, 32).forEach((k, i) => { for (let j = 0; j < 3; j++) c[i * 3 + j] = parseInt(k.slice(1 + j * 2, 3 + j * 2), 16) / 255; }); this.tinte = c;
     const metti = (g, b) => { gl.bindBuffer(gl.ARRAY_BUFFER, g.buf); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(b || 0), gl.STATIC_DRAW); };
     metti(this.T, d.triangoli); metti(this.A, d.pelle); metti(this.C, d.extra); metti(this.W, d.pareti);
-    if (gl.getError() === gl.OUT_OF_MEMORY) throw new Error("Memoria insufficiente per mostrare questo modello");
+    if (gl.getError() === gl.OUT_OF_MEMORY) throw new Error(T`Memoria insufficiente per mostrare questo modello`);
     if (d.strati) this.taglia(this.strato && this.strato <= d.strati.length ? this.strato : d.strati.length);
     this.disegna();
   }
@@ -183,7 +183,7 @@ class Scena {
   muovi(e) {
     const p = this.dita.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; this.mosso += Math.abs(dx) + Math.abs(dy);
     const scala = this.dist * this.raggio * 2.6 / this.tela.clientHeight;
-    if (this.dita.size === 1 && !(e.buttons & 6) && !e.shiftKey) { this.giro -= dx * 0.009; this.alza = Math.max(-1.55, Math.min(1.55, this.alza + dy * 0.009)); }
+    if (this.dita.size === 1 && !(e.buttons & 6) && !e.shiftKey) { this.giro += dx * 0.009; this.alza = Math.max(-1.55, Math.min(1.55, this.alza + dy * 0.009)); }
     else if (this.dita.size === 1) { this.sposta[0] -= dx * scala; this.sposta[1] += dy * scala; }
     else if (this.dita.size === 2) {
       const o = [...this.dita].find(([id]) => id !== e.pointerId)[1], prima = Math.hypot(p[0] - o[0], p[1] - o[1]), dopo = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
@@ -233,7 +233,7 @@ class Scena {
 
 // ---------- finestra ----------
 let scena = null, operaio = null, richiesta = null, aperta = null;
-const misura = (v) => v.toLocaleString("it-IT", { maximumFractionDigits: 1 });
+const misura = (v) => v.toLocaleString(LOCALE, { maximumFractionDigits: 1 });
 
 function chiudi() {
   if (!aperta) return; aperta = null;
@@ -245,31 +245,31 @@ const indietro = () => { if (aperta) history.back(); };
 
 function stato(testo, { errore = false, anteprima = null } = {}) {
   const s = $("#v3-stato"); if (!s) return; s.className = errore ? "v3-stato errore" : "v3-stato"; s.hidden = !testo;
-  s.innerHTML = `${anteprima ? `<img src="${esc(anteprima)}" alt="Anteprima del piatto">` : ""}<p>${esc(testo)}</p>`; const i = $("img", s); if (i) i.onerror = () => i.remove();
+  s.innerHTML = `${anteprima ? `<img src="${esc(anteprima)}" alt="${T`Anteprima del piatto`}">` : ""}<p>${esc(testo)}</p>`; const i = $("img", s); if (i) i.onerror = () => i.remove();
   $("#vista3d").dataset.stato = errore ? "errore" : testo ? "attesa" : "pronto";
 }
 
 async function scarica(url, segnale) {
   const r = await fetch(url, { credentials: "same-origin", signal: segnale });
-  if (!r.ok) { const d = await r.json().catch(() => null); throw new Error(typeof d?.detail === "string" ? d.detail : "Non riesco a scaricare il file"); }
+  if (!r.ok) { const d = await r.json().catch(() => null); throw new Error(typeof d?.detail === "string" ? tr(d.detail) : T`Non riesco a scaricare il file`); }
   const tot = Number(r.headers.get("content-length")) || 0, l = r.body.getReader(), p = []; let n = 0, u = 0;
-  for (;;) { const { done, value } = await l.read(); if (done) break; p.push(value); n += value.length; if (tot && performance.now() - u > 150) { u = performance.now(); stato(`Scarico il file… ${Math.min(99, Math.round(n / tot * 100))}%`); } }
+  for (;;) { const { done, value } = await l.read(); if (done) break; p.push(value); n += value.length; if (tot && performance.now() - u > 150) { u = performance.now(); stato(T`Scarico il file… ${Math.min(99, Math.round(n / tot * 100))}%`); } }
   return new Blob(p);
 }
 
 function comandi(d) {
   const m = [d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2]].map(misura).join(" × "), box = $("#v3-comandi");
   const scelta = (id, nome, voci, v) => (voci.length < 2 ? "" : `<select id="${id}" aria-label="${nome}">${voci.map(([k, t]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`);
-  const caselle = [[2, "Supporti e bordi"], [3, "Torre di spurgo"]].filter(([t]) => (d.tipi || []).includes(t));
+  const caselle = [[2, T`Supporti e bordi`], [3, T`Torre di spurgo`]].filter(([t]) => (d.tipi || []).includes(t));
   box.innerHTML = `
     <div class="riga v3-riga"><b id="v3-misure">${m} mm</b><span class="riga v3-colori">${d.usati.map((i) => `<span class="punto" style="background:${esc(d.colori[i] || "#9AA0A6")}"></span>`).join("")}</span>
-      ${scelta("v3-piatto", "Piatto", d.piatti.map((i) => [i, "Piatto " + i]), d.piatto)}
-      ${scelta("v3-modo", "Che cosa mostrare", d.modi.map((k) => [k, k === "modello" ? "Modello" : "Come si stampa"]), d.modo)}</div>
+      ${scelta("v3-piatto", T`Piatto`, d.piatti.map((i) => [i, T`Piatto ${i}`]), d.piatto)}
+      ${scelta("v3-modo", T`Che cosa mostrare`, d.modi.map((k) => [k, k === "modello" ? T`Modello` : T`Come si stampa`]), d.modo)}</div>
     ${d.strati ? `<label for="v3-strato" class="minimo" id="v3-quale"></label><input type="range" id="v3-strato" min="1" max="${d.strati.length}" value="${scena.strato}">` : ""}
     ${caselle.length ? `<div class="riga v3-riga">${caselle.map(([t, s]) => `<label class="spunta"><input type="checkbox" data-tipo3d="${t}" ${scena.nascondi & (1 << t) ? "" : "checked"}> ${s}</label>`).join("")}</div>` : ""}
-    ${(d.pezzi || []).length > 1 ? `<details><summary class="piccolo">${d.pezzi.length} pezzi: mostra o nascondi</summary><div class="v3-pezzi">${d.pezzi.map((p, i) => `<label class="spunta"><input type="checkbox" data-pezzo3d="${i}" checked><span class="punto" style="background:${esc(p.colore)}"></span><span>${esc(p.nome)}</span></label>`).join("")}</div></details>` : ""}
-    ${d.avvisi.map((a) => `<p class="minimo tenue">${esc(a)}.</p>`).join("")}`;
-  const quale = () => { $("#v3-quale").textContent = `Strato ${scena.strato} di ${d.strati.length} · altezza ${d.strati[scena.strato - 1].z.toLocaleString("it-IT", { maximumFractionDigits: 2 })} mm`; };
+    ${(d.pezzi || []).length > 1 ? `<details><summary class="piccolo">${T`${d.pezzi.length} pezzi: mostra o nascondi`}</summary><div class="v3-pezzi">${d.pezzi.map((p, i) => `<label class="spunta"><input type="checkbox" data-pezzo3d="${i}" checked><span class="punto" style="background:${esc(p.colore)}"></span><span>${esc(tr(p.nome))}</span></label>`).join("")}</div></details>` : ""}
+    ${d.avvisi.map((a) => `<p class="minimo tenue">${esc(tr(a))}.</p>`).join("")}`;
+  const quale = () => { $("#v3-quale").textContent = T`Strato ${scena.strato} di ${d.strati.length} · altezza ${d.strati[scena.strato - 1].z.toLocaleString(LOCALE, { maximumFractionDigits: 2 })} mm`; };
   if (d.strati) { quale(); $("#v3-strato").oninput = (e) => { scena.taglia(Number(e.target.value)); quale(); }; }
   box.onchange = (e) => {
     const t = e.target; if (!scena) return;
@@ -282,15 +282,15 @@ function comandi(d) {
 }
 
 function carica(piatto, modo) {
-  const questa = aperta; operaio?.terminate(); $("#v3-comandi").hidden = true; stato("Preparo il modello…");
+  const questa = aperta; operaio?.terminate(); $("#v3-comandi").hidden = true; stato(T`Preparo il modello…`);
   const w = operaio = new Worker("/lavoro/lettore.js?v=" + encodeURIComponent(VERSIONE_APP));
   const fine = () => { w.terminate(); if (operaio === w) operaio = null; };
-  w.onerror = () => { fine(); if (aperta === questa) stato("Non riesco a leggere questo file", { errore: true }); };
+  w.onerror = () => { fine(); if (aperta === questa) stato(T`Non riesco a leggere questo file`, { errore: true }); };
   w.onmessage = ({ data: d }) => {
     if (aperta !== questa || operaio !== w) return;
-    if (d.avanzamento) return stato(`Preparo il modello… ${Math.round(d.avanzamento * 100)}%`);
+    if (d.avanzamento) return stato(T`Preparo il modello… ${Math.round(d.avanzamento * 100)}%`);
     fine();
-    if (d.errore) return stato(d.errore, { errore: true, anteprima: d.vuoto && questa.id ? urlAllegato(questa.id, "piatto/" + (piatto || 1)) : null });
+    if (d.errore) return stato(tr(d.errore), { errore: true, anteprima: d.vuoto && questa.id ? urlAllegato(questa.id, "piatto/" + (piatto || 1)) : null });
     try { scena ||= new Scena($("#v3-tela")); scena.strato = 0; scena.nascondi = 12; scena.carica(d); scena.reimposta(); comandi(d); stato(""); }
     catch (e) { stato(e.message, { errore: true }); }
   };
@@ -299,12 +299,12 @@ function carica(piatto, modo) {
 
 return async function apri(nome, sorgente, { piatto = null, id = null } = {}) {
   if (aperta) return;
-  const questa = aperta = { id, blob: null }, d = document.createElement("dialog"); d.id = "vista3d"; d.className = "vista3d"; d.setAttribute("aria-label", "Modello 3D: " + nome);
-  d.innerHTML = `<header class="riga tra"><b class="piccolo">${esc(nome)}</b><button type="button" id="v3-chiudi">Chiudi</button></header>
-    <div class="v3-area"><canvas id="v3-tela" tabindex="0" role="img" aria-label="Modello 3D. Frecce per ruotare, più e meno per ingrandire, zero per la vista iniziale"></canvas><div id="v3-stato" role="status"></div></div>
+  const questa = aperta = { id, blob: null }, d = document.createElement("dialog"); d.id = "vista3d"; d.className = "vista3d"; d.setAttribute("aria-label", T`Modello 3D: ${nome}`);
+  d.innerHTML = `<header class="riga tra"><b class="piccolo">${esc(nome)}</b><button type="button" id="v3-chiudi">${T`Chiudi`}</button></header>
+    <div class="v3-area"><canvas id="v3-tela" tabindex="0" role="img" aria-label="${T`Modello 3D. Frecce per ruotare, più e meno per ingrandire, zero per la vista iniziale`}"></canvas><div id="v3-stato" role="status"></div></div>
     <footer id="v3-comandi" hidden></footer>`;
   document.body.append(d); d.addEventListener("cancel", (e) => { e.preventDefault(); indietro(); }); $("#v3-chiudi").onclick = () => indietro();
-  history.pushState({ vista3d: true }, ""); d.showModal(); stato("Apro il file…");
+  history.pushState({ vista3d: true }, ""); d.showModal(); stato(T`Apro il file…`);
   try {
     if (typeof sorgente === "string") { richiesta = new AbortController(); questa.blob = await scarica(sorgente, richiesta.signal); } else questa.blob = sorgente;
     if (aperta === questa) carica(piatto, null);

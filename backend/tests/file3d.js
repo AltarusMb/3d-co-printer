@@ -43,9 +43,18 @@ const progetto = () => zip({
   'Metadata/model_settings.config': `<config><object id="9"><metadata key="name" value="Torre"/><metadata key="extruder" value="1"/>${pezzo(1, 'Base &lt;b&gt;grande&lt;/b&gt;', 1)}${pezzo(2, 'Cima', 2)}${pezzo(3, 'Foro', 1, 'negative_part')}</object><object id="5"><metadata key="name" value="Cubo"/><metadata key="extruder" value="2"/></object>${piatto(1, [[9, 0]])}${piatto(2, [[9, 1], [5, 0]])}</config>`,
 });
 const generico = () => zip({ '3D/3dmodel.model': MODELLO(`<basematerials id="7"><base name="x" displaycolor="#123456FF"/></basematerials><object id="1" pid="7" pindex="0">${cubo(2)}</object>`, '<item objectid="1"/>', 'centimeter') });
+// un vaso a due colori, ritorto: serve alle schermate del README (tests/schermate.js)
+const giri = (z0, z1) => { const N = 96, P = 40, v = [], t = [], h = 90, k = (a, b) => a * N + (b % N);
+  for (let i = 0; i <= P; i++) for (let j = 0; j < N; j++) { const z = z0 + (z1 - z0) * i / P, u = z / h, a = 2 * Math.PI * j / N, r = 22 + 9 * Math.sin(u * 3.6 + 0.3) + 1.8 * Math.cos(8 * (a + u * 1.5));
+    v.push(`<vertex x="${(r * Math.cos(a)).toFixed(3)}" y="${(r * Math.sin(a)).toFixed(3)}" z="${z.toFixed(3)}"/>`); }
+  for (let i = 0; i < P; i++) for (let j = 0; j < N; j++) t.push([k(i, j), k(i, j + 1), k(i + 1, j + 1)], [k(i, j), k(i + 1, j + 1), k(i + 1, j)]);
+  const c = v.length; v.push(`<vertex x="0" y="0" z="${z0}"/>`, `<vertex x="0" y="0" z="${z1}"/>`);
+  for (let j = 0; j < N; j++) t.push([c, k(0, j + 1), k(0, j)], [c + 1, k(P, j), k(P, j + 1)]);
+  return `<mesh><vertices>${v.join('')}</vertices><triangles>${t.map((x) => `<triangle v1="${x[0]}" v2="${x[1]}" v3="${x[2]}"/>`).join('')}</triangles></mesh>`; };
+const vaso = () => zip({ '3D/3dmodel.model': MODELLO(`<basematerials id="7"><base name="a" displaycolor="#1F8A85FF"/><base name="b" displaycolor="#E0651FFF"/></basematerials><object id="1" pid="7" pindex="0">${giri(0, 58)}</object><object id="2" pid="7" pindex="1">${giri(58, 90)}</object>`, '<item objectid="1"/><item objectid="2"/>') });
 const ciclico = () => zip({ '3D/3dmodel.model': MODELLO('<object id="1"><components><component objectid="2"/><component objectid="2"/></components></object><object id="2"><components><component objectid="1"/></components></object>' + `<object id="3">${cubo(2)}</object>`, '<item objectid="1"/>') });
 const indiciRotti = () => zip({ '3D/3dmodel.model': MODELLO(`<object id="1">${cubo(2).replace('v3="1"', 'v3="99"')}</object>`, '<item objectid="1"/>') });
 const senzaNiente = () => zip({ 'Metadata/plate_1.png': PNG, '3D/3dmodel.model': MODELLO('', '') });
 const gonfiato = () => zip({ 'Metadata/plate_1.gcode': Buffer.alloc(620e6, '; niente\n') });
 const troncato = () => { const b = gcode(); return b.subarray(0, b.length >> 1); };
-module.exports = { gcode, progetto, generico, ciclico, indiciRotti, senzaNiente, gonfiato, troncato, finto: () => Buffer.from('non sono uno zip '.repeat(50)) };
+module.exports = { vaso, gcode, progetto, generico, ciclico, indiciRotti, senzaNiente, gonfiato, troncato, finto: () => Buffer.from('non sono uno zip '.repeat(50)) };

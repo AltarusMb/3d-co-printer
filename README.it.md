@@ -1,4 +1,11 @@
-# 3d-co-printer
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/spoolcrew_testata_scuro.svg">
+    <img src="docs/img/spoolcrew_testata_chiaro.svg" alt="Spoolcrew" width="440">
+  </picture>
+</h1>
+
+<p align="center"><em>La stampante in comune, i conti chiari.</em></p>
 
 *[Read in English](README.md)*
 
@@ -9,6 +16,14 @@ telefono o computer.
 
 L'app della stampante continua a fare quello che sa fare meglio (stato, telecamera, comandi). Questa si occupa
 di quello che succede *tra* le persone che la condividono.
+
+| Home | Conti | Magazzino | Visualizzatore 3D |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/img/home.it.png" alt="Home" width="200"> | <img src="docs/img/conti.it.png" alt="Conti" width="200"> | <img src="docs/img/magazzino.it.png" alt="Magazzino" width="200"> | <img src="docs/img/3d.it.png" alt="Visualizzatore 3D" width="200"> |
+
+<p align="center"><img src="docs/img/computer.it.png" alt="La Home sul computer" width="820"></p>
+
+*Dati di esempio: Anna, Bruno e Carla non sono persone vere.*
 
 ## Cosa fa
 
@@ -35,13 +50,13 @@ di quello che succede *tra* le persone che la condividono.
 - **Statistiche, registro e backup.** Ore di stampa, grammi per materiale, percentuale di riuscita, il registro di
   chi ha cambiato cosa, un backup giornaliero del database e l'esportazione dei dati in un clic.
 
-Layout per telefono e a due colonne per computer, tema chiaro e scuro. L'interfaccia è in italiano.
+Layout per telefono e a due colonne per computer, tema chiaro e scuro. L'interfaccia è in italiano e in inglese.
 
 ## Avvio rapido (Docker)
 
 ```bash
-mkdir -p 3d-co-printer/dati && cd 3d-co-printer
-curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
+mkdir -p spoolcrew/dati && cd spoolcrew
+curl -O https://raw.githubusercontent.com/spoolcrew/spoolcrew/main/docker-compose.yml
 echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env   # l'app gira con il tuo utente
 echo "COOKIE_SECURE=0" >> .env      # solo per http semplice nella rete di casa: con HTTPS si salta
 docker compose up -d && sleep 5
@@ -85,7 +100,7 @@ Come avviarla senza Docker, i test e i passi di un rilascio sono in [CONTRIBUTIN
 
 Copyright © 2026 Maurizio Barbato.
 
-3d-co-printer è software libero: si può ridistribuire e modificare secondo la **GNU Affero General Public
+Spoolcrew è software libero: si può ridistribuire e modificare secondo la **GNU Affero General Public
 License versione 3** ([LICENSE](LICENSE)). Chi offre una versione modificata come servizio ad altre persone deve
 dare loro il codice sorgente.
 

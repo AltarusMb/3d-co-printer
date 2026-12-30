@@ -1,7 +1,44 @@
 # Novità dell'app
 
-Registro delle modifiche dell'app Stampante 3D condivisa. La versione più recente è in alto.
+Registro delle modifiche di Spoolcrew. La versione più recente è in alto.
 Si consulta anche dall'app: Home → in fondo, "Novità".
+
+## 1.7.0 — 30 dicembre 2026
+
+### Modificato
+- **Nuova grafica, con i colori del logo Spoolcrew.** Fondo più chiaro, schede bianche, pulsanti arrotondati, titoli più leggibili,
+  menu chiaro. Il verde acqua indica le scelte attive e i link; l'arancio resta per i pulsanti principali. Il tema scuro segue
+  lo stesso stile. Pagine, pulsanti e dati sono dove erano.
+- **Il logo Spoolcrew nell'app**: nella pagina di ingresso, nel menu del computer e in fondo alle pagine, accanto alla versione.
+  Il nome del gruppo e l'immagine di copertina restano al loro posto.
+- Un gruppo senza immagine di copertina vede il logo grande al posto dello sfondo neutro (Impostazioni → Aspetto per mettere
+  la propria immagine).
+
+## 1.6.0 — 30 dicembre 2026
+
+### Modificato
+- **Il progetto si chiama Spoolcrew.** Icona nuova: una bobina con tre persone al posto del filo. Sotto l'icona del telefono e
+  nella scheda del browser si legge "Spoolcrew". Il nome del gruppo dentro l'app, la copertina, i dati e i conti non cambiano.
+- Sul telefono l'icona può aggiornarsi dopo qualche giorno. Se resta quella vecchia, togli l'app dalla schermata Home e
+  aggiungila di nuovo: i dati stanno sul server.
+
+### Da sapere
+- Chi ha installato l'app dall'immagine pubblica deve cambiare la riga `image:` del compose in
+  `ghcr.io/spoolcrew/spoolcrew`: il vecchio indirizzo non riceve più aggiornamenti. La cartella `dati` resta la stessa.
+
+## 1.5.0 — 29 dicembre 2026
+
+### Aggiunto
+- **L'app anche in inglese.** La lingua è quella del telefono o del computer: chi ce l'ha in italiano non vede cambiamenti,
+  con qualsiasi altra lingua si vede l'inglese. Si cambia da Impostazioni → Il tuo account, o dalla pagina di ingresso, e vale
+  solo per quel dispositivo.
+- In inglese cambiano anche i formati (€7.29, "29 Dec"), gli errori, l'Excel dei conti e il resoconto del mese. I numeri sono
+  gli stessi. Titoli, note e nomi scritti dai soci restano come sono.
+
+### Corretto
+- Primo avvio di un gruppo nuovo: il campo per il nome degli altri soci era schiacciato da quello del colore.
+- Visualizzatore 3D: trascinando a destra o a sinistra il modello girava al contrario; ora segue il dito.
+- Visualizzatore 3D sul computer: a destra restava la barra di scorrimento della pagina sotto.
 
 ## 1.4.0 — 29 dicembre 2026
 

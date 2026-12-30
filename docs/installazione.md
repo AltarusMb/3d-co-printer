@@ -2,15 +2,15 @@
 
 *[Read in English](install.md)*
 
-3d-co-printer è un solo container Docker, con un database SQLite in una cartella a scelta. Va bene qualsiasi
+Spoolcrew è un solo container Docker, con un database SQLite in una cartella a scelta. Va bene qualsiasi
 macchina con Docker: un server di casa, un NAS (Synology, QNAP, Unraid…), un Raspberry Pi 4/5 (a 64 bit) o un
 VPS. Chiede poco: circa 100 MB di memoria e lo spazio per foto e video delle stampe.
 
 ## 1. Cartella e permessi
 
 ```bash
-mkdir -p 3d-co-printer/dati && cd 3d-co-printer
-curl -O https://raw.githubusercontent.com/AltarusMb/3d-co-printer/main/docker-compose.yml
+mkdir -p spoolcrew/dati && cd spoolcrew
+curl -O https://raw.githubusercontent.com/spoolcrew/spoolcrew/main/docker-compose.yml
 id -u; id -g          # i numeri del tuo utente e del tuo gruppo
 ```
 
@@ -79,13 +79,26 @@ Per ripristinare: ferma il container, metti la copia al posto di `dati/stampante
 docker compose pull && docker compose up -d
 ```
 
-Con `:latest` arriva sempre l'ultima versione; con una versione fissa (`ghcr.io/altarusmb/3d-co-printer:1.0.0`)
+Con `:latest` arriva sempre l'ultima versione; con una versione fissa (`ghcr.io/spoolcrew/spoolcrew:1.7.0`)
 cambi tu il numero nel compose. Gli aggiornamenti del database partono da soli all'avvio, dopo una copia di
 sicurezza.
 
 Gli aggiornamenti del database **aggiungono** soltanto tabelle e colonne, quindi la versione precedente continua a
 funzionare sul database aggiornato: per tornare indietro metti il numero della versione precedente nel compose e
 lancia `docker compose up -d`. Le novità di ogni versione sono nell'app (**Novità**, in fondo alla Home).
+
+### Se usavi 3d-co-printer
+
+Fino alla versione 1.4.0 il progetto si chiamava **3d-co-printer**. La vecchia immagine, `ghcr.io/altarusmb/3d-co-printer`,
+resta scaricabile ma **non riceve più aggiornamenti**, nemmeno con `:latest`. Per passare a Spoolcrew cambia solo la riga
+`image:` del tuo `docker-compose.yml`:
+
+```yaml
+    image: ghcr.io/spoolcrew/spoolcrew:latest
+```
+
+poi lancia `docker compose pull && docker compose up -d`. Il resto rimane com'è: la cartella, il nome del servizio, `.env` e
+soprattutto `dati/`, dove restano i tuoi dati. Per tornare indietro rimetti `ghcr.io/altarusmb/3d-co-printer:1.4.0`.
 
 ## 6. Impostazioni
 

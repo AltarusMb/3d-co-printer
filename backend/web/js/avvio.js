@@ -2,6 +2,11 @@
 // App Stampante 3D condivisa — navigazione tra le schermate e avvio (va caricato per ultimo).
 // Script normale (nessuna libreria): i file di web/js/ si caricano in ordine da index.html e condividono i nomi.
 
+// ---------- testi fissi di index.html (menu e titolo della scheda) ----------
+document.title = tr(document.title);
+$$("[data-t]").forEach((e) => { e.textContent = tr(e.dataset.t); });
+$$("[data-t-aria]").forEach((e) => e.setAttribute("aria-label", tr(e.dataset.tAria)));
+
 // ---------- navigazione ----------
 
 const VISTE = { home, registra, conti, resoconto, bobine, magazzino: bobine, archivio, stampa, prenota, novita, impostazioni, statistiche };
@@ -17,7 +22,7 @@ async function vai() {
   $("#barra").hidden = false; document.body.classList.remove("senza-barra");
   const tab = nome === "stampa" ? "archivio" : nome === "resoconto" ? "conti" : nome;
   $$("#barra a").forEach((a) => a.classList.toggle("attivo", a.dataset.tab === tab));
-  vista.innerHTML = '<p class="tenue">Caricamento…</p>';
+  vista.innerHTML = `<p class="tenue">${T`Caricamento…`}</p>`;
   vista.onclick = null; vista.onkeydown = null;
   try { await f(parametro); } catch (e) { if (io) vista.innerHTML = `<div class="carta">${esc(e.message)}</div>`; }
   vista.classList.remove("entra"); void vista.offsetWidth; vista.classList.add("entra");
@@ -30,7 +35,7 @@ window.addEventListener("hashchange", vai);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // Versione di questo file: se il server è più nuovo, il telefono sta usando una copia vecchia
 // (cache del browser o di Cloudflare) e la si ricarica una volta da zero.
-const VERSIONE_APP = "1.4.0";
+const VERSIONE_APP = "1.7.0";
 async function controllaVersione() {
   const pronto = caricaAspetto();             // insieme alla versione; lo si aspetta prima di disegnare
   try {

@@ -41,4 +41,4 @@ jobs:
         working-directory: backend
         run: python tests/prova_ritorno.py --se-possibile
       - name: Sintassi degli script dell'interfaccia
-        run: for f in backend/web/js/*.js backend/web/sw.js; do node --check "$f"; done
+        run: for f in backend/web/js/*.js backend/web/lingue/*.js backend/web/lavoro/*.js backend/web/sw.js; do node --check "$f"; done

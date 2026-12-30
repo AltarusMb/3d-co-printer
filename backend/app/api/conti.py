@@ -10,6 +10,7 @@ from typing import Literal
 
 from ..comune import eur, nuovo_id
 from ..db import adesso, registra
+from ..lingue import traduttore
 from ..schemi import ChiusuraIn, PagamentoIn, SpesaIn
 from ..servizi import carica_dati, carica_regole, chiusura_attiva, movimenti_aperti, movimenti_storici, saldi_correnti, storico_regole
 
@@ -534,13 +535,15 @@ def monta(app, nucleo) -> None:
     # --- Esporta in Excel (1.1.0): i conti in un foglio di calcolo, con le formule che spiegano ogni cifra ---
 
     @app.get("/api/conti/excel")
-    def esporta_excel(dal: date | None = None, al: date | None = None, u=Depends(utente), c=Depends(db)):
+    def esporta_excel(dal: date | None = None, al: date | None = None, lingua: str = "it", u=Depends(utente), c=Depends(db)):
         from io import BytesIO
         from fastapi.responses import Response
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
         from openpyxl.utils import get_column_letter
 
+        t = traduttore(lingua)                    # i testi; i numeri e le formule sono gli stessi in ogni lingua
+        GIORNO, giorno = ("dd/mm/yyyy", "%d/%m/%Y") if t.italiano else ("yyyy-mm-dd", "%Y-%m-%d")
         regole, dati = carica_regole(c), carica_dati(c)
         asp = nucleo.leggi_aspetto(c)
         valuta = asp.get("valuta") or "€"
@@ -579,34 +582,34 @@ def monta(app, nucleo) -> None:
                 for r in range(da, ws.max_row + 1):
                     ws[f"{col}{r}"].number_format = EUR
 
-        periodo = (f"dal {dal_eff:%d/%m/%Y}" if dal_eff else "dall'inizio") + (f" al {al:%d/%m/%Y}" if al else " a oggi")
+        periodo = (t("dal {0}", dal_eff.strftime(giorno)) if dal_eff else t("dall'inizio")) + " " + (t("al {0}", al.strftime(giorno)) if al else t("a oggi"))
         # Leggimi
-        ws = foglio("Leggimi", None, None, primo=True)
+        ws = foglio(t("Leggimi"), None, None, primo=True)
         ws.column_dimensions["A"].width = 110
         righe = [
-            (f"{asp.get('marchio') or 'Stampante 3D'} — conti {periodo}", Font(bold=True, size=14)),
-            (f"Creato il {date.today():%d/%m/%Y} da {u['nome']}. Le cifre sono le stesse dell'app; le formule mostrano come nascono.", None),
+            (t("{0} — conti {1}", t(asp.get("marchio") or "Stampante 3D"), periodo), Font(bold=True, size=14)),
+            (t("Creato il {0} da {1}. Le cifre sono le stesse dell'app; le formule mostrano come nascono.", date.today().strftime(giorno), u["nome"]), None),
             ("", None),
-            ("Come si calcola", Font(bold=True, size=12)),
-            ("• Filamento di una stampa = grammi × prezzo al grammo della bobina (prezzo ÷ grammi della bobina). Foglio Stampe, colonna I.", None),
-            ("• Corrente di una stampa = ore × potenza della stampante (kW) × prezzo della corrente (€/kWh), con le regole valide quel giorno. Colonna M.", None),
-            ("• Il filamento lo rimborsa chi stampa a chi ha comprato la bobina; una bobina pagata da tutti, ai soci di allora in parti uguali.", None),
-            ("• La corrente va a chi ospita la stampante. Una stampa per tutti si divide tra i soci di quel giorno, una fatta in più soci tra loro.", None),
-            ("• Le spese comuni si dividono in parti uguali, in base alle ore stampate, oppure le paga uno solo (foglio Spese).", None),
-            ("• Ogni debito è una riga del foglio Movimenti: chi deve, a chi, quanto e perché. Un pagamento confermato è un debito al contrario.", None),
-            ("• Saldo di ciascuno (foglio Saldi) = riporto della chiusura + quanto gli devono − quanto deve. La somma dei saldi è sempre zero.", None),
-            ("  Positivo = deve ricevere; negativo = deve dare.", None),
+            (t("Come si calcola"), Font(bold=True, size=12)),
+            (t("• Filamento di una stampa = grammi × prezzo al grammo della bobina (prezzo ÷ grammi della bobina). Foglio Stampe, colonna I."), None),
+            (t("• Corrente di una stampa = ore × potenza della stampante (kW) × prezzo della corrente (€/kWh), con le regole valide quel giorno. Colonna M."), None),
+            (t("• Il filamento lo rimborsa chi stampa a chi ha comprato la bobina; una bobina pagata da tutti, ai soci di allora in parti uguali."), None),
+            (t("• La corrente va a chi ospita la stampante. Una stampa per tutti si divide tra i soci di quel giorno, una fatta in più soci tra loro."), None),
+            (t("• Le spese comuni si dividono in parti uguali, in base alle ore stampate, oppure le paga uno solo (foglio Spese)."), None),
+            (t("• Ogni debito è una riga del foglio Movimenti: chi deve, a chi, quanto e perché. Un pagamento confermato è un debito al contrario."), None),
+            (t("• Saldo di ciascuno (foglio Saldi) = riporto della chiusura + quanto gli devono − quanto deve. La somma dei saldi è sempre zero."), None),
+            ("  " + t("Positivo = deve ricevere; negativo = deve dare."), None),
         ]
         if ch:
-            righe.append((f"• I conti sono chiusi al {ch['fino_al']:%d/%m/%Y}: quello che è successo prima è nel riporto (foglio Saldi, colonna B).", None))
+            righe.append((t("• I conti sono chiusi al {0}: quello che è successo prima è nel riporto (foglio Saldi, colonna B).", ch["fino_al"].strftime(giorno)), None))
         for testo, font in righe:
             ws.append([testo])
             if font:
                 ws.cell(ws.max_row, 1).font = font
 
         # Stampe: una riga per bobina usata
-        ws = foglio("Stampe", ["Data", "Stampa", "Chi", "Divisa tra", "Bobina", "Comprata da", "Grammi", "Prezzo al grammo",
-                               "Filamento", "Ore", "kW", "Prezzo kWh", "Corrente"],
+        ws = foglio(t("Stampe"), [t("Data"), t("Stampa"), t("Chi"), t("Divisa tra"), t("Bobina"), t("Comprata da"), t("Grammi"), t("Prezzo al grammo"),
+                               t("Filamento"), t("Ore"), t("kW"), t("Prezzo kWh"), t("Corrente")],
                     [11, 34, 12, 20, 26, 16, 9, 14, 13, 8, 7, 11, 12])
         for s in sorted((s for s in dati.stampe if dentro(s.data)), key=lambda x: x.data):
             r_ = carica_regole(c, s.data)
@@ -614,85 +617,85 @@ def monta(app, nucleo) -> None:
             for i, (bid, g) in enumerate(consumi):
                 bo = b.get(bid)
                 riga = ws.max_row + 1
-                da = ("Tutti" if bo and bo.societa else bo.pagata_da) if bo else ""
-                valori = [s.data, s.descrizione or "Stampa", s.chi, "tutti" if s.comune else ", ".join(s.soci), bo.nome if bo else "", da,
+                da = (t("Tutti") if bo and bo.societa else bo.pagata_da) if bo else ""
+                valori = [s.data, s.descrizione or t("Stampa"), s.chi, t("Tutti").lower() if s.comune else ", ".join(s.soci), bo.nome if bo else "", da,
                           float(g), float(bo.prezzo_grammo) if bo else 0, f"=G{riga}*H{riga}"]
                 if i == 0:
                     kw, kwh = (float(r_.consumo_kw), float(r_.prezzo_kwh)) if r_.corrente == "ore" else (0, 0)
                     valori += [float(s.ore), kw, kwh, f"=J{riga}*K{riga}*L{riga}"]
                 ws.append(valori)
-                ws.cell(riga, 1).number_format = "dd/mm/yyyy"
+                ws.cell(riga, 1).number_format = GIORNO
                 ws.cell(riga, 8).number_format = f'0.0000 "{valuta}"'
         fine_st = ws.max_row
-        ws.append(["Totale", "", "", "", "", "", f"=SUM(G2:G{fine_st})", "", f"=SUM(I2:I{fine_st})", f"=SUM(J2:J{fine_st})", "", "", f"=SUM(M2:M{fine_st})"])
+        ws.append([t("Totale"), "", "", "", "", "", f"=SUM(G2:G{fine_st})", "", f"=SUM(I2:I{fine_st})", f"=SUM(J2:J{fine_st})", "", "", f"=SUM(M2:M{fine_st})"])
         for col in range(1, 14):
             ws.cell(ws.max_row, col).font, ws.cell(ws.max_row, col).fill = Font(bold=True), chiaro
         formato(ws, ["I", "L", "M"])
 
         # Spese
-        ws = foglio("Spese", ["Data", "Descrizione", "Pagata da", "Importo", "Divisa"], [11, 40, 14, 12, 26])
+        ws = foglio(t("Spese"), [t("Data"), t("Descrizione"), t("Pagata da"), t("Importo"), t("Divisa")], [11, 40, 14, 12, 26])
         for sp in sorted((s for s in dati.spese if dentro(s.data)), key=lambda x: x.data):
             rip = sp.ripartizione or regole.ripartizione_spese
             ws.append([sp.data, sp.descrizione, sp.pagata_da, float(sp.importo),
-                       {"uso": "in base alle ore stampate", "uguale": "in parti uguali"}.get(rip, f"tutta a carico di {rip}")])
-            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+                       {"uso": t("in base alle ore stampate"), "uguale": t("in parti uguali")}.get(rip) or t("tutta a carico di {0}", rip)])
+            ws.cell(ws.max_row, 1).number_format = GIORNO
         formato(ws, ["D"])
 
         # Pagamenti
-        ws = foglio("Pagamenti", ["Data", "Da", "A", "Importo", "Stato"], [11, 14, 14, 12, 16])
+        ws = foglio(t("Pagamenti"), [t("Data"), t("Da"), t("A"), t("Importo"), t("Stato")], [11, 14, 14, 12, 16])
         for pg in sorted((p for p in dati.pagamenti if dentro(p.data)), key=lambda x: x.data):
-            ws.append([pg.data, pg.da, pg.a, float(pg.importo), "confermato" if pg.confermato else "da confermare (non conta)"])
-            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+            ws.append([pg.data, pg.da, pg.a, float(pg.importo), t("confermato") if pg.confermato else t("da confermare (non conta)")])
+            ws.cell(ws.max_row, 1).number_format = GIORNO
         formato(ws, ["D"])
 
         # Movimenti
-        ws = foglio("Movimenti", ["Data", "Per cosa", "Causale", "Chi deve", "A chi", "Importo"], [11, 40, 12, 14, 14, 13])
+        ws = foglio(t("Movimenti"), [t("Data"), t("Per cosa"), t("Causale"), t("Chi deve"), t("A chi"), t("Importo")], [11, 40, 12, 14, 14, 13])
         for m in sorted(mov, key=lambda x: (x.data, x.rif)):
             if m.rif in stampe:
-                cosa = stampe[m.rif].descrizione or "Stampa"
+                cosa = stampe[m.rif].descrizione or t("Stampa")
             elif m.rif in spese:
                 cosa = spese[m.rif].descrizione
             elif m.rif in b:
                 cosa = b[m.rif].nome
             elif m.causale == "pagamento":
-                cosa = "Pagamento"
+                cosa = t("Pagamento")
             else:
-                cosa = "Corrente a forfait"
-            ws.append([m.data, cosa, m.causale, m.debitore, m.creditore, float(m.importo)])
-            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+                cosa = t("Corrente a forfait")
+            ws.append([m.data, cosa, t(m.causale), m.debitore, m.creditore, float(m.importo)])
+            ws.cell(ws.max_row, 1).number_format = GIORNO
         formato(ws, ["F"])
         ultima = max(ws.max_row, 2)
 
         # Saldi, con le formule
-        ws = foglio("Saldi", ["Socio", "Riporto della chiusura", "Gli devono", "Deve", "Saldo", "Saldo nell'app"], [16, 16, 13, 13, 13, 14])
-        s = saldi(mov, persone)
+        ws = foglio(t("Saldi"), [t("Socio"), t("Riporto della chiusura"), t("Gli devono"), t("Deve"), t("Saldo"), t("Saldo nell'app")], [16, 16, 13, 13, 13, 14])
+        s, mv = saldi(mov, persone), t("Movimenti")
+        mv = mv if mv.isalpha() else f"'{mv}'"         # nelle formule un nome con spazi va tra apici
         for i, p in enumerate(persone, 2):
-            ws.append([p, float(riporto.get(p, 0)), f'=SUMIF(Movimenti!E2:E{ultima},A{i},Movimenti!F2:F{ultima})',
-                       f'=SUMIF(Movimenti!D2:D{ultima},A{i},Movimenti!F2:F{ultima})', f"=B{i}+C{i}-D{i}",
+            ws.append([p, float(riporto.get(p, 0)), f"=SUMIF({mv}!E2:E{ultima},A{i},{mv}!F2:F{ultima})",
+                       f"=SUMIF({mv}!D2:D{ultima},A{i},{mv}!F2:F{ultima})", f"=B{i}+C{i}-D{i}",
                        float(euro(s.get(p, Decimal(0)) + riporto.get(p, Decimal(0))))])
         n = len(persone) + 1
-        ws.append(["Totale", f"=SUM(B2:B{n})", f"=SUM(C2:C{n})", f"=SUM(D2:D{n})", f"=ROUND(SUM(E2:E{n}),2)", f"=SUM(F2:F{n})"])
+        ws.append([t("Totale"), f"=SUM(B2:B{n})", f"=SUM(C2:C{n})", f"=SUM(D2:D{n})", f"=ROUND(SUM(E2:E{n}),2)", f"=SUM(F2:F{n})"])
         for col in range(1, 7):
             ws.cell(ws.max_row, col).font, ws.cell(ws.max_row, col).fill = Font(bold=True), chiaro
         ws.append([])
-        ws.append(["La colonna Saldo è calcolata dalle formule; \"Saldo nell'app\" è quello che mostra l'app (arrotondato una volta sola: "
-                   "al massimo un centesimo di differenza). Il totale dei saldi è zero."])
+        ws.append([t("La colonna Saldo è calcolata dalle formule; \"Saldo nell'app\" è quello che mostra l'app (arrotondato una volta sola: al massimo un centesimo di differenza). Il totale dei saldi è zero.")])
         formato(ws, ["B", "C", "D", "E", "F"])
 
         # Regole
-        ws = foglio("Regole", ["Valide dal", "Chi ospita", "Potenza kW", "Prezzo kWh", "Corrente", "Bobine comuni", "Spese", "Soglia pareggio"],
+        ws = foglio(t("Regole"), [t("Valide dal"), t("Chi ospita"), t("Potenza kW"), t("Prezzo kWh"), t("Corrente"), t("Bobine comuni"), t("Spese"), t("Soglia pareggio")],
                     [12, 14, 11, 11, 10, 14, 12, 14])
         for v in storico_regole(c):
             x = v["valori"]
-            ws.append(["dall'inizio" if v["dal"] == "2000-01-01" else date.fromisoformat(v["dal"]), x.get("ospite"),
-                       float(Decimal(x["consumo_kw"])), float(Decimal(x["prezzo_kwh"])), x.get("corrente"),
-                       x.get("bobine_comuni"), x.get("ripartizione_spese"), float(Decimal(x["soglia_pareggio"]))])
-            ws.cell(ws.max_row, 1).number_format = "dd/mm/yyyy"
+            ws.append([t("dall'inizio") if v["dal"] == "2000-01-01" else date.fromisoformat(v["dal"]), x.get("ospite"),
+                       float(Decimal(x["consumo_kw"])), float(Decimal(x["prezzo_kwh"])), t(x.get("corrente") or ""),
+                       t(x.get("bobine_comuni") or ""), t(x.get("ripartizione_spese") or ""), float(Decimal(x["soglia_pareggio"]))])
+            ws.cell(ws.max_row, 1).number_format = GIORNO
         formato(ws, ["D", "H"])
 
         buf = BytesIO()
         wb.save(buf)
-        nome = f"conti-{date.today():%Y-%m-%d}.xlsx"
+        nome = f"{'conti' if t.italiano else 'accounts'}-{date.today():%Y-%m-%d}.xlsx"
         registra(c, u["nome"], "conti esportati in Excel", {"dal": dal_eff and dal_eff.isoformat(), "al": al and al.isoformat()})
         return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{nome}"'})

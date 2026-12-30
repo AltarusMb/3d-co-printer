@@ -7,14 +7,14 @@
 // del video) la prepara il telefono, così il server resta leggero.
 
 const ACCETTA = "image/*,video/*,.3mf,.stl,.step,.stp,.obj,.gcode,.pdf";
-const fmtByte = (n) => (n >= 1e9 ? (n / 1e9).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " GB"
-  : n >= 1e6 ? (n / 1e6).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " MB" : Math.max(1, Math.round(n / 1e3)) + " kB");
+const fmtByte = (n) => (n >= 1e9 ? (n / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + " GB"
+  : n >= 1e6 ? (n / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + " MB" : Math.max(1, Math.round(n / 1e3)) + " kB");
 const urlAllegato = (id, cosa = "file") => `/api/allegati/${encodeURIComponent(id)}/${cosa}`;
 
 async function inviaGrezzo(metodo, percorso, blob) {
   const r = await fetch("/api" + percorso, { method: metodo, credentials: "same-origin", headers: { "Content-Type": "application/octet-stream" }, body: blob });
   const d = (r.headers.get("content-type") || "").includes("json") ? await r.json() : null;
-  if (!r.ok) { const e = new Error(typeof d?.detail === "string" ? d.detail : "Errore " + r.status); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(typeof d?.detail === "string" ? tr(d.detail) : T`Errore ${r.status}`); e.status = r.status; throw e; }
   return d;
 }
 
@@ -43,7 +43,7 @@ async function creaMiniatura(file) {
 }
 
 async function caricaFile(file, stampaId, avanzamento = () => {}) {
-  if (!file.size) throw new Error(`${file.name}: file vuoto`);
+  if (!file.size) throw new Error(T`${file.name}: file vuoto`);
   const inizio = await api("POST", "/allegati", { nome: file.name, dimensione: file.size, stampa_id: stampaId || null });
   for (let da = 0; da < file.size; da += inizio.pezzo) {
     await inviaGrezzo("PUT", `/allegati/${encodeURIComponent(inizio.id)}/pezzo?offset=${da}`, file.slice(da, da + inizio.pezzo));
@@ -72,13 +72,13 @@ async function caricaPiuFile(files, stampaId, contenitore) {
       riga.insertAdjacentHTML("beforeend", `<p class="minimo debito">${esc(e.message)}</p>`);
     }
   }
-  if (ok) avviso(ok === 1 ? "File caricato" : `${ok} file caricati`);
+  if (ok) avviso(ok === 1 ? T`File caricato` : T`${ok} file caricati`);
   return { ok, errori };
 }
 
 function ingrandisci(src, nome) {
   let d = $("#lightbox");
   if (!d) { d = document.createElement("dialog"); d.id = "lightbox"; d.className = "lightbox"; document.body.append(d); d.onclick = () => d.close(); }
-  d.innerHTML = `<img src="${esc(src)}" alt="${esc(nome)}"><button type="button" class="chiudi" aria-label="Chiudi">✕</button>`;
+  d.innerHTML = `<img src="${esc(src)}" alt="${esc(nome)}"><button type="button" class="chiudi" aria-label="${T`Chiudi`}">✕</button>`;
   d.showModal();
 }

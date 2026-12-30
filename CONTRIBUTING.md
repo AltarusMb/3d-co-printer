@@ -8,8 +8,10 @@ Thank you for helping! Bug reports, ideas, translations and code are all welcome
   [SECURITY.md](SECURITY.md) instead.
 - **Code:** open a pull request against `main`. On your first pull request a bot asks you to accept the
   Contributor License Agreement ([CLA.md](CLA.md)) with a comment; it is needed only once.
-- **Language:** issues and pull requests may be written in English or Italian. The app interface and the code
-  (names, comments) are in Italian today; an English interface is planned.
+- **Language:** issues and pull requests may be written in English or Italian. The code (names, comments)
+  is in Italian. Every visible text is written in Italian inside `` T`…` `` and translated in
+  `backend/web/lingue/en.js`; `python tests/testi_lingue.py` (from `backend/`) lists what is missing. A new language is
+  a copy of that file plus one line in `index.html`.
 
 ## Running it locally
 
@@ -69,8 +71,10 @@ Grazie dell'aiuto! Segnalazioni di difetti, idee, traduzioni e codice sono tutti
   invece [SECURITY.md](SECURITY.md).
 - **Codice:** apri una pull request verso `main`. Alla prima pull request un bot ti chiede di accettare l'accordo
   per chi contribuisce ([CLA.md](CLA.md)) con un commento; serve una volta sola.
-- **Lingua:** segnalazioni e pull request in italiano o in inglese. L'interfaccia e il codice (nomi, commenti)
-  oggi sono in italiano; l'interfaccia in inglese è in programma.
+- **Lingua:** segnalazioni e pull request in italiano o in inglese. Il codice (nomi, commenti) è in italiano. Ogni
+  testo visibile si scrive in italiano dentro `` T`…` `` e si traduce in `backend/web/lingue/en.js`;
+  `python tests/testi_lingue.py` (da `backend/`) elenca ciò che manca. Una lingua nuova è una copia di quel file più una
+  riga in `index.html`.
 
 ## Avviarla sul proprio computer
 

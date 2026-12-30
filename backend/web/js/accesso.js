@@ -15,31 +15,32 @@ async function mostraAccesso() {
   if (!reg.nomi_liberi.length) schedaAccesso = "entra";
   const crea = schedaAccesso === "crea";
   vista.innerHTML = `
-    <div class="accesso-eroe"${stileCopertina()}${aspetto.copertina ? ' role="img" aria-label="Immagine di copertina"' : ""}></div>
+    <div class="accesso-eroe${classeCopertina()}"${stileCopertina()}${aspetto.copertina ? ` role="img" aria-label="${T`Immagine di copertina`}"` : ""}></div>
     <div class="accesso carta" style="display:flex;flex-direction:column;gap:14px">
-      <span class="marchio">${esc(aspetto.marchio)}</span>
-      <h1>${esc(aspetto.titolo)}</h1>
-      <p class="tenue piccolo">${esc(aspetto.descrizione)}</p>
+      <div class="riga tra">${immagineMarchio("orizzontale")}<span class="marchio">${esc(tr(aspetto.marchio))}</span></div>
+      <h1>${esc(tr(aspetto.titolo))}</h1>
+      <p class="tenue piccolo">${esc(tr(aspetto.descrizione))}</p>
       ${reg.nomi_liberi.length ? `<div class="scelte" style="grid-template-columns:1fr 1fr" id="a-schede">
-        <button type="button" class="scelta" data-s="entra" aria-pressed="${!crea}">Entra</button>
-        <button type="button" class="scelta" data-s="crea" aria-pressed="${crea}">Crea il tuo accesso</button></div>` : ""}
+        <button type="button" class="scelta" data-s="entra" aria-pressed="${!crea}">${T`Entra`}</button>
+        <button type="button" class="scelta" data-s="crea" aria-pressed="${crea}">${T`Crea il tuo accesso`}</button></div>` : ""}
       <form id="f-accesso" style="display:flex;flex-direction:column;gap:14px">
       ${crea ? `
-        <p class="piccolo">Primo accesso? Scegli il tuo nome e imposta la tua password.</p>
-        <div class="campo"><label for="a-nome">Chi sei</label><select id="a-nome" name="nome" required>
+        <p class="piccolo">${T`Primo accesso? Scegli il tuo nome e imposta la tua password.`}</p>
+        <div class="campo"><label for="a-nome">${T`Chi sei`}</label><select id="a-nome" name="nome" required>
           ${reg.nomi_liberi.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div>
-        <div class="campo"><label for="a-pw">Password (almeno 10 caratteri)</label><input id="a-pw" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
-        <div class="campo"><label for="a-pw2">Ripeti la password</label><input id="a-pw2" name="password2" type="password" minlength="10" autocomplete="new-password" required></div>
-        ${reg.serve_codice ? `<div class="campo"><label for="a-cod">Codice d'invito</label><input id="a-cod" name="codice" autocomplete="off" required></div>` : ""}
-        <button class="primario pieno" type="submit">Crea accesso ed entra</button>`
+        <div class="campo"><label for="a-pw">${T`Password (almeno 10 caratteri)`}</label><input id="a-pw" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
+        <div class="campo"><label for="a-pw2">${T`Ripeti la password`}</label><input id="a-pw2" name="password2" type="password" minlength="10" autocomplete="new-password" required></div>
+        ${reg.serve_codice ? `<div class="campo"><label for="a-cod">${T`Codice d'invito`}</label><input id="a-cod" name="codice" autocomplete="off" required></div>` : ""}
+        <button class="primario pieno" type="submit">${T`Crea accesso ed entra`}</button>`
       : `
-        <div class="campo"><label for="a-nome">Nome</label><input id="a-nome" name="nome" autocomplete="username" required></div>
-        <div class="campo"><label for="a-pw">Password</label><input id="a-pw" name="password" type="password" autocomplete="current-password" required></div>
-        <button class="primario pieno" type="submit">Entra</button>
-        ${reg.nomi_liberi.length ? "" : '<p class="minimo tenue">Password dimenticata? Chiedi all\'amministratore di reimpostare il tuo accesso.</p>'}`}
+        <div class="campo"><label for="a-nome">${T`Nome`}</label><input id="a-nome" name="nome" autocomplete="username" required></div>
+        <div class="campo"><label for="a-pw">${T`Password`}</label><input id="a-pw" name="password" type="password" autocomplete="current-password" required></div>
+        <button class="primario pieno" type="submit">${T`Entra`}</button>
+        ${reg.nomi_liberi.length ? "" : `<p class="minimo tenue">${T`Password dimenticata? Chiedi all'amministratore di reimpostare il tuo accesso.`}</p>`}`}
       </form>
     </div>
-    <p class="minimo tenue" style="text-align:center">Versione ${esc(versione)}</p>`;
+    ${firmaVersione()}
+    <p class="lingua-ingresso">${sceltaLingua("a-lingua")}</p>`;
   $("#a-schede")?.addEventListener("click", (e) => {
     const sc = e.target.closest("[data-s]")?.dataset.s; if (sc) { schedaAccesso = sc; mostraAccesso(); }
   });
@@ -48,9 +49,9 @@ async function mostraAccesso() {
     const fd = new FormData(e.target);
     try {
       if (crea) {
-        if (fd.get("password") !== fd.get("password2")) return avviso("Le due password non coincidono", true);
+        if (fd.get("password") !== fd.get("password2")) return avviso(T`Le due password non coincidono`, true);
         await api("POST", "/registrazione", { nome: fd.get("nome"), password: fd.get("password"), codice: fd.get("codice") || null });
-        avviso(`Benvenuto ${fd.get("nome")}!`);
+        avviso(T`Benvenuto ${fd.get("nome")}!`);
       } else {
         await api("POST", "/login", { nome: fd.get("nome").trim(), password: fd.get("password") });
       }

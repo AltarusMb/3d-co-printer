@@ -1,5 +1,5 @@
 # A ogni etichetta di versione (v1.2.3): costruisce l'immagine Docker per amd64 (PC, NAS) e arm64 (Raspberry Pi)
-# e la pubblica su GitHub Container Registry come ghcr.io/altarusmb/3d-co-printer:<versione> e :latest.
+# e la pubblica su GitHub Container Registry come ghcr.io/spoolcrew/spoolcrew:<versione> e :latest.
 # On every version tag: builds the Docker image for amd64 and arm64 and publishes it to GHCR.
 # Parte solo nel repository pubblico; nel repository privato di sviluppo non fa niente.
 name: Immagine Docker
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   immagine:
-    if: github.repository == 'AltarusMb/3d-co-printer'
+    if: github.repository == 'spoolcrew/spoolcrew'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/altarusmb/3d-co-printer
+          images: ghcr.io/spoolcrew/spoolcrew
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

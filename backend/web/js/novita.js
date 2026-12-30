@@ -24,7 +24,10 @@ function markdown(testo) {
 
 async function novita() {
   const d = await api("GET", "/changelog");
-  vista.innerHTML = `<p class="tenue piccolo">Versione installata: <b>${esc(d.versione)}</b></p>
+  if (TESTI) {       // in un'altra lingua: le novità dalla 1.4.0 in poi (web/lingue/novita.<lingua>.md); se il file manca, il registro italiano
+    try { const r = await fetch(`/lingue/novita.${LINGUA}.md?v=${encodeURIComponent(VERSIONE_APP)}`); if (r.ok) d.testo = await r.text(); } catch { /* resta l'italiano */ }
+  }
+  vista.innerHTML = `<p class="tenue piccolo">${T`Versione installata: <b>${esc(d.versione)}</b>`}</p>
     <div class="carta changelog">${markdown(d.testo)}</div>
-    <a href="#/home" class="piccolo">← Torna alla Home</a>`;
+    <a href="#/home" class="piccolo">${T`← Torna alla Home`}</a>`;
 }
