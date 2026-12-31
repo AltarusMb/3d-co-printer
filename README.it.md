@@ -69,7 +69,7 @@ stampante, valuta). Se il codice non compare, si aspetta qualche secondo e si ri
 `COOKIE_SECURE=0` nel file `.env` permette di entrare con http semplice: quell'installazione non va mai esposta su
 internet. HTTPS, utenti e permessi del NAS, backup, aggiornamenti e tutte le impostazioni sono nella
 **[guida d'installazione](docs/installazione.md)**. Su un NAS Synology c'è la
-**[guida passo per passo](docs/synology.it.md)**.
+**[guida passo per passo](docs/synology.it.md)**, e una per **[Proxmox](docs/proxmox.it.md)**.
 
 ## Come funzionano i conti
 

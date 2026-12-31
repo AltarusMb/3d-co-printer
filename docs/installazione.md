@@ -1,6 +1,6 @@
 # Guida d'installazione
 
-*[Read in English](install.md) · [Passo per passo su un NAS Synology](synology.it.md)*
+*[Read in English](install.md) · [Passo per passo su un NAS Synology](synology.it.md) · [su Proxmox](proxmox.it.md)*
 
 Spoolcrew è un solo container Docker, con un database SQLite in una cartella a scelta. Va bene qualsiasi
 macchina con Docker: un server di casa, un NAS (Synology, QNAP, Unraid…), un Raspberry Pi 4/5 (a 64 bit) o un
