@@ -68,7 +68,7 @@ Then open `http://<server-address>:8080`, enter the code and create your group (
 currency). If no code appears, wait a few seconds and repeat the last command.
 
 `COOKIE_SECURE=0` in the `.env` file is what lets you sign in over plain http: never expose that setup to the
-internet. See the **[installation guide](docs/install.md)** for HTTPS, NAS users and permissions, backups, updates
+internet. On a Synology NAS, follow the **[Synology guide](docs/synology.md)**. See the **[installation guide](docs/install.md)** for HTTPS, NAS users and permissions, backups, updates
 and all the settings.
 
 ## How the accounts work

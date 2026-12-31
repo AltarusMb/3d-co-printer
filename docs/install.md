@@ -1,6 +1,6 @@
 # Installation guide
 
-*[Leggi in italiano](installazione.md)*
+*[Leggi in italiano](installazione.md) · [Step by step on a Synology NAS](synology.md)*
 
 Spoolcrew runs as a single Docker container with a SQLite database in a folder of your choice. Any machine
 that runs Docker works: a home server, a NAS (Synology, QNAP, Unraid…), a Raspberry Pi 4/5 (64-bit) or a VPS.
