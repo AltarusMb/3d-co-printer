@@ -9,6 +9,9 @@
 
 *[Read in English](README.md)*
 
+**[Prova la demo →](https://demo.spoolcrew.com)** L'app vera con dati finti, che gira tutta nel tuo browser: niente da installare,
+nessun account, e quello che scrivi non esce dal tuo dispositivo. La prima apertura scarica circa 10 MB.
+
 Una piccola web app, da installare in casa propria, per un gruppo di persone che **condivide una stampante 3D**:
 chi ha stampato cosa, chi deve quanto a chi, quali bobine sono in stampante, chi ha prenotato le prossime ore.
 Gira in un container Docker su un server di casa, un NAS o un Raspberry Pi, e si usa dal browser di qualsiasi

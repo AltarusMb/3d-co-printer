@@ -9,6 +9,9 @@
 
 *[Leggi in italiano](README.it.md)*
 
+**[Try the live demo →](https://demo.spoolcrew.com)** The real app with sample data, running entirely in your browser: nothing to
+install, no account, and nothing you enter leaves your device. The first visit downloads about 10 MB.
+
 A small self-hosted web app for a group of people who **share a 3D printer**: who printed what, who owes
 whom, which spools are in the printer, who booked the next few hours. It runs in a Docker container on a home
 server, a NAS or a Raspberry Pi, and works from any phone or computer browser.
