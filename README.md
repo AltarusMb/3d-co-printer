@@ -100,6 +100,12 @@ docs/         installation guide
 
 Running it without Docker, the tests and the release checklist are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Contact
+
+- **Bugs and ideas:** open an [issue](https://github.com/spoolcrew/spoolcrew/issues).
+- **Questions, fab labs, makerspaces and associations:** write to [hello@spoolcrew.com](mailto:hello@spoolcrew.com).
+- **Security problems:** please report them privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 Copyright © 2026 Maurizio Barbato.

@@ -100,6 +100,12 @@ docs/         guida d'installazione
 
 Come avviarla senza Docker, i test e i passi di un rilascio sono in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Contatti
+
+- **Errori e idee:** apri una [segnalazione](https://github.com/spoolcrew/spoolcrew/issues) nelle Issues.
+- **Domande, fablab e associazioni:** scrivi a [hello@spoolcrew.com](mailto:hello@spoolcrew.com).
+- **Problemi di sicurezza:** segnalali in privato, come spiegato in [SECURITY.md](SECURITY.md).
+
 ## Licenza
 
 Copyright © 2026 Maurizio Barbato.
